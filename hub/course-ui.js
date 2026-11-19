@@ -77,13 +77,13 @@ export function startCourses(hub) {
   .nc-row .thumb { position:relative; flex:none; width:44px; height:30px; border-radius:6px; overflow:hidden; background:var(--paper); box-shadow:0 0 0 1px var(--hair); }
   .nc-row .thumb img { position:absolute; width:180px; height:60px; max-width:none; }
   .nc-looking { display:flex; align-items:center; gap:8px; margin:14px 12px 0; color:var(--ink2); font-size:12px; }
-  .nc-looking i { width:12px; height:12px; border-radius:50%; background:conic-gradient(var(--ink2) 0 25%, transparent 0); -webkit-mask:radial-gradient(circle, transparent 4px, #000 4.5px); mask:radial-gradient(circle, transparent 4px, #000 4.5px); animation:ncSpin .9s linear infinite; }
+  .nc-looking i { width:12px; height:12px; border-radius:50%; background:conic-gradient(var(--ink2) 0 25%, transparent 0); -webkit-mask:radial-gradient(circle, transparent 4px, black 4.5px); mask:radial-gradient(circle, transparent 4px, black 4.5px); animation:ncSpin .9s linear infinite; }
   @keyframes ncSpin { to { transform:rotate(1turn); } }
   .nc-line { display:flex; align-items:center; gap:10px; margin-top:16px; font-size:13px; color:var(--ink2); }
   .nc-line .input { max-width:220px; min-height:36px; }
   .nc-find { justify-content:space-between; color:var(--ink); }
   .nc-sw { position:relative; flex:none; width:38px; height:22px; border:0; padding:0; border-radius:11px; background:var(--well); box-shadow:inset 0 0 0 1px var(--hair-strong); cursor:pointer; transition:background .2s; }
-  .nc-sw::after { content:""; position:absolute; top:2px; inset-inline-start:2px; width:18px; height:18px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.25); transition:inset-inline-start .3s var(--spring); }
+  .nc-sw::after { content:""; position:absolute; top:2px; inset-inline-start:2px; width:18px; height:18px; border-radius:50%; background:var(--white); box-shadow:0 1px 2px rgb(var(--shade-rgb) / .25); transition:inset-inline-start .3s var(--spring); }
   .nc-sw[aria-checked="true"] { background:var(--primary); box-shadow:none; } .nc-sw[aria-checked="true"]::after { inset-inline-start:18px; background:var(--on-primary); }
   .nc-dup { display:flex; gap:12px; margin-top:18px; padding:14px; border-radius:12px; background:var(--sheet); box-shadow:0 0 0 1.5px color-mix(in srgb, var(--focus) 55%, transparent); animation:ncIn .32s var(--ease-out); }
   .nc-dup .thumb { position:relative; flex:none; width:44px; height:30px; border-radius:6px; overflow:hidden; background:var(--paper); box-shadow:0 0 0 1px var(--hair); }

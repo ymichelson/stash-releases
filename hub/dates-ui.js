@@ -53,7 +53,7 @@ export function startDates(hub) {
   .dates-err { margin:12px 0 0; color:var(--ink2); font-size:13px; line-height:1.45; }
   .dates-reading { display:flex; align-items:center; gap:10px; padding:26px 2px; color:var(--ink2); font-size:14px; }
   .dates-reading i { width:14px; height:14px; border-radius:50%; box-shadow:inset 0 0 0 2px var(--hair-strong); border-top-color:transparent; animation:drSpin .9s linear infinite;
-    background:conic-gradient(var(--ink2) 0 25%, transparent 0); -webkit-mask:radial-gradient(circle, transparent 4.5px, #000 5px); mask:radial-gradient(circle, transparent 4.5px, #000 5px); }
+    background:conic-gradient(var(--ink2) 0 25%, transparent 0); -webkit-mask:radial-gradient(circle, transparent 4.5px, black 5px); mask:radial-gradient(circle, transparent 4.5px, black 5px); }
   @keyframes drSpin { to { transform:rotate(1turn); } }
   .dr-from { margin:0 0 6px; color:var(--ink2); font-size:13px; line-height:1.45; }
   .dr-h { margin:16px 0 2px; font:500 12px/1.2 var(--font); color:var(--ink2); }
@@ -62,8 +62,8 @@ export function startDates(hub) {
   [dir="rtl"] .dr-row { padding:8px 12px 8px 0; }
   .dr-row:last-child { border-bottom:0; }
   .dr-row::before { content:""; position:absolute; inset-inline-start:0; top:14px; bottom:14px; width:3px; border-radius:2px; background:var(--hair-strong); }
-  .dr-row.k-exam::before { background:var(--coral); } .dr-row.k-deadline::before { background:var(--butter); }
-  .dr-row.k-lecture::before, .dr-row.k-tutorial::before { background:var(--sky); }
+  .dr-row.k-exam::before { background:var(--coral); } .dr-row.k-deadline::before { background:var(--butter-muted); }
+  .dr-row.k-lecture::before, .dr-row.k-tutorial::before { background:var(--sky-muted); }
   .dr-tick { position:relative; flex:none; width:24px; height:24px; }
   .dr-tick input { position:absolute; inset:-10px; width:44px; height:44px; margin:0; opacity:0; cursor:pointer; }
   .dr-tick span { display:grid; place-items:center; width:24px; height:24px; border-radius:7px; box-shadow:inset 0 0 0 1.5px var(--hair-strong); background:var(--paper);
@@ -84,7 +84,7 @@ export function startDates(hub) {
   .dr-form-b { display:flex; justify-content:space-between; gap:8px; margin-top:14px; }
   .dr-foot-note { flex:1; margin:0; font-size:12.5px; line-height:1.4; color:var(--ink2); }
   .ess-add { position:relative; z-index:2; display:flex; align-items:center; gap:12px; width:calc(100% - 8px); margin:-42px 4px 0; padding:14px; border:0; border-radius:14px;
-    background:var(--sheet); box-shadow:0 2px 8px rgba(32,36,39,.07), 0 0 0 1px var(--hair); color:var(--ink); text-align:start; font:inherit; }
+    background:var(--sheet); box-shadow:0 2px 8px rgb(var(--shade-rgb) / .07), 0 0 0 1px var(--hair); color:var(--ink); text-align:start; font:inherit; }
   .ess-add:active { transform:scale(.985); }
   .dr-bar { display:flex; gap:2px; width:min(260px, 100%); height:4px; margin-top:7px; }
   .dr-bar i { display:block; flex:none; height:4px; border-radius:2px; background:var(--ink); opacity:.55; } .dr-bar i:nth-child(even) { opacity:.28; }

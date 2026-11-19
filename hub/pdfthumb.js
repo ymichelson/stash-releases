@@ -18,7 +18,7 @@ export const PDFThumb = {
         const canvas = document.createElement("canvas");
         canvas.width = Math.round(vp.width); canvas.height = Math.min(Math.round(vp.height), this.width * 2);
         const ctx = canvas.getContext("2d");
-        ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--white").trim() || "white";   // paper: tokens.css --white ctx.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvasContext: ctx, viewport: vp }).promise;
         for (const q of [0.82, 0.6, 0.4]) {
           const blob = await new Promise(r => canvas.toBlob(r, "image/jpeg", q));

@@ -172,7 +172,7 @@ export function startProfile(hub) {
       const side = Profile.photoSide, cv = document.createElement("canvas"); cv.width = cv.height = side;
       const g = cv.getContext("2d"), s = Math.min(img.naturalWidth, img.naturalHeight);
       if (!s) throw new Error("empty");
-      g.fillStyle = "#fff"; g.fillRect(0, 0, side, side);
+      g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--white").trim() || "white";   // tokens.css --white g.fillRect(0, 0, side, side);
       g.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, side, side);
       for (const q of [0.82, 0.7, 0.58, 0.46]) { const d = cv.toDataURL("image/jpeg", q); if (Profile.photoOK(d)) return d; }
       return null;

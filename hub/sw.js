@@ -7,9 +7,9 @@
 // - The backend (Supabase), the nearby/push test servers and anything outside the scope: never touched here.
 // Routes mirror pwa-core.js `routeFor` (tested there): keep the two in step.
 
-const VERSION = "hub-pwa-13-6d03e82f";  // 28 Oct: boot.js (never cached) checks this version, a new worker takes over at once; hub-pwa-12: 27 Oct: Hebrew pass (Heebo font, Hebrew manifest); hub-pwa-9: course-ui.js + schools.js (join or start a course); hub-pwa-8: syllabus.js (the syllabus reader); hub-pwa-7: Profile → Your data (download / delete); hub-pwa-6: launch QA (offline posts, PDF first pages)
+const VERSION = "hub-pwa-14-0320db90";  // 29 Oct: tokens.css + theme-color.js (one colour system); hub-pwa-13: 28 Oct: boot.js (never cached) checks this version, a new worker takes over at once; hub-pwa-12: 27 Oct: Hebrew pass (Heebo font, Hebrew manifest); hub-pwa-9: course-ui.js + schools.js (join or start a course); hub-pwa-8: syllabus.js (the syllabus reader); hub-pwa-7: Profile → Your data (download / delete); hub-pwa-6: launch QA (offline posts, PDF first pages)
 const SHELL = `stash-hub-shell-${VERSION}`, RUNTIME = "stash-hub-runtime-1", FILES = "stash-hub-files-1";
-const SHELL_FILES = ["./", "./index.html", "./hub.js", "./legal.js", "./vendor/supabase-js-2.45.4.min.js", "./core.js", "./backend.js", "./live.js", "./profile-ui.js", "./dates-ui.js", "./syllabus.js", "./course-ui.js", "./schools.js", "./coursematch.js", "./pdftext.js", "./pdfthumb.js", "./pwa.js", "./pwa-main.js", "./pwa-core.js", "./nearby/nearby.js",
+const SHELL_FILES = ["./", "./index.html", "./tokens.css", "./theme-color.js", "./hub.js", "./legal.js", "./vendor/supabase-js-2.45.4.min.js", "./core.js", "./backend.js", "./live.js", "./profile-ui.js", "./dates-ui.js", "./syllabus.js", "./course-ui.js", "./schools.js", "./coursematch.js", "./pdftext.js", "./pdfthumb.js", "./pwa.js", "./pwa-main.js", "./pwa-core.js", "./nearby/nearby.js",
   "./vendor/qrcode-generator-1.4.4.js", "./manifest.webmanifest", "./manifest.he.webmanifest", "./vendor/fonts/heebo-hebrew-wght-5.3.0.woff2", "./icons/icon-192.png", "./icons/apple-touch-icon.png"];
 const RUNTIME_MAX = 150;
 

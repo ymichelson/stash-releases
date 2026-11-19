@@ -341,50 +341,64 @@ function classes() {
 }
 
 /* ============ drawings (made-up content: board photos, slides, first pages) ============ */
+// Pictures of real things (a whiteboard, a blackboard, a projected slide, paper): the same in light and dark, mixed from
+// tokens.css's fixed colours (white, graphite, coral, butter, sky). Inline styles: SVG fill attributes can't read var().
+const mixc = (a, pct, b) => `color-mix(in srgb, var(--${a}) ${pct}%, var(--${b}))`;
+const PIC = {
+  board: mixc("white", 95, "graphite-top"), wall: mixc("white", 88, "graphite-top"), tray: mixc("white", 68, "graphite-top"),
+  marker: mixc("sky", 55, "graphite-bottom"), pen: "var(--graphite-top)", red: "var(--coral)",
+  black: "var(--graphite-top)", blackFrame: "var(--graphite-bottom)", chalk: mixc("white", 92, "graphite-top"),
+  room: "var(--graphite-bottom)", slideInk: "var(--graphite-top)", grey: mixc("graphite-top", 45, "white"), sky: "var(--sky)",
+  paper: "var(--white)", printInk: mixc("graphite-top", 55, "white"), night: mixc("sky", 20, "graphite-bottom"), butter: "var(--butter)",
+  pageInk: "var(--graphite-bottom)", pageLine: mixc("graphite-top", 20, "white"), pageFig: mixc("sky", 12, "white"),
+};
+// The shadow colour as channels from tokens.css, for Web Animations keyframes (which want plain values).
+const shadeRGB = () => getComputedStyle(document.documentElement).getPropertyValue("--shade-rgb").trim();
+const fl = c => `style="fill:${c}"`, sk = c => `style="stroke:${c}"`;
 function pic(name) {
   const W = 'xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice"';
   if (name === "board-dijkstra" || name === "board-dp") {
-    const blue = "#2F57A6", blk = "#2B2E33";
+    const blue = PIC.marker, blk = PIC.pen;
     const g = name === "board-dijkstra"
-      ? `<g stroke="${blue}" stroke-width="2.2" fill="none" stroke-linecap="round"><path d="M46 52 L118 40 L178 70 L120 112 L52 118 Z M46 52 L120 112 M118 40 L120 112"/>
-         ${[[46,52,"A"],[118,40,"B"],[178,70,"C"],[120,112,"D"],[52,118,"E"]].map(([x,y,l]) => `<circle cx="${x}" cy="${y}" r="11" fill="#F2F2EE"/><text x="${x}" y="${y+4.5}" font-size="13" text-anchor="middle" fill="${blue}" stroke="none" font-family="Bradley Hand, Comic Sans MS, cursive">${l}</text>`).join("")}</g>
-         <g fill="${blk}" font-family="Bradley Hand, Comic Sans MS, cursive" font-size="12"><text x="76" y="40">4</text><text x="152" y="50">2</text><text x="154" y="100">5</text><text x="80" y="128">3</text><text x="74" y="80">1</text><text x="124" y="78">7</text></g>
-         <path d="M190 28 q10 -6 18 2" stroke="#C0392B" stroke-width="2" fill="none"/>`
-      : `<g stroke="${blk}" stroke-width="1.8" fill="none"><path d="M30 40h170M30 64h170M30 88h170M30 112h170M60 24v104M100 24v104M140 24v104M180 24v104"/></g>
-         <g fill="${blue}" font-family="Bradley Hand, Comic Sans MS, cursive" font-size="14">${[[40,58,"0"],[78,58,"1"],[118,58,"1"],[156,58,"2"],[78,82,"1"],[118,82,"2"],[156,82,"3"],[118,106,"3"],[156,106,"5"]].map(([x,y,s]) => `<text x="${x}" y="${y}">${s}</text>`).join("")}</g>`;
-    return `<svg ${W} viewBox="0 0 230 160" role="img" aria-label="Photo of a whiteboard"><rect width="230" height="160" fill="#E8E8E2"/><rect x="10" y="12" width="210" height="140" rx="3" fill="#F2F2EE"/>${g}<rect x="0" y="150" width="230" height="10" fill="#B9B6AE"/></svg>`;
+      ? `<g ${sk(blue)} stroke-width="2.2" fill="none" stroke-linecap="round"><path d="M46 52 L118 40 L178 70 L120 112 L52 118 Z M46 52 L120 112 M118 40 L120 112"/>
+         ${[[46,52,"A"],[118,40,"B"],[178,70,"C"],[120,112,"D"],[52,118,"E"]].map(([x,y,l]) => `<circle cx="${x}" cy="${y}" r="11" ${fl(PIC.board)}/><text x="${x}" y="${y+4.5}" font-size="13" text-anchor="middle" style="fill:${blue};stroke:none" font-family="Bradley Hand, Comic Sans MS, cursive">${l}</text>`).join("")}</g>
+         <g ${fl(blk)} font-family="Bradley Hand, Comic Sans MS, cursive" font-size="12"><text x="76" y="40">4</text><text x="152" y="50">2</text><text x="154" y="100">5</text><text x="80" y="128">3</text><text x="74" y="80">1</text><text x="124" y="78">7</text></g>
+         <path d="M190 28 q10 -6 18 2" ${sk(PIC.red)} stroke-width="2" fill="none"/>`
+      : `<g ${sk(blk)} stroke-width="1.8" fill="none"><path d="M30 40h170M30 64h170M30 88h170M30 112h170M60 24v104M100 24v104M140 24v104M180 24v104"/></g>
+         <g ${fl(blue)} font-family="Bradley Hand, Comic Sans MS, cursive" font-size="14">${[[40,58,"0"],[78,58,"1"],[118,58,"1"],[156,58,"2"],[78,82,"1"],[118,82,"2"],[156,82,"3"],[118,106,"3"],[156,106,"5"]].map(([x,y,s]) => `<text x="${x}" y="${y}">${s}</text>`).join("")}</g>`;
+    return `<svg ${W} viewBox="0 0 230 160" role="img" aria-label="Photo of a whiteboard"><rect width="230" height="160" ${fl(PIC.wall)}/><rect x="10" y="12" width="210" height="140" rx="3" ${fl(PIC.board)}/>${g}<rect x="0" y="150" width="230" height="10" ${fl(PIC.tray)}/></svg>`;
   }
   if (name === "board-taylor") {
-    return `<svg ${W} viewBox="0 0 230 160" role="img" aria-label="Photo of a whiteboard"><rect width="230" height="160" fill="#2E3B33"/><rect x="8" y="10" width="214" height="140" rx="2" fill="#33463B"/>
-      <g fill="#EDEDE3" font-family="Bradley Hand, Comic Sans MS, cursive" font-size="15"><text x="22" y="48">eˣ = 1 + x + x²/2! + x³/3! + …</text><text x="22" y="84">≈ Σ xⁿ / n!</text><text x="22" y="118" font-size="12">converges for all x</text></g>
-      <path d="M150 112 q20 -16 40 -2" stroke="#EDEDE3" stroke-width="1.6" fill="none"/></svg>`;
+    return `<svg ${W} viewBox="0 0 230 160" role="img" aria-label="Photo of a whiteboard"><rect width="230" height="160" ${fl(PIC.blackFrame)}/><rect x="8" y="10" width="214" height="140" rx="2" ${fl(PIC.black)}/>
+      <g ${fl(PIC.chalk)} font-family="Bradley Hand, Comic Sans MS, cursive" font-size="15"><text x="22" y="48">eˣ = 1 + x + x²/2! + x³/3! + …</text><text x="22" y="84">≈ Σ xⁿ / n!</text><text x="22" y="118" font-size="12">converges for all x</text></g>
+      <path d="M150 112 q20 -16 40 -2" ${sk(PIC.chalk)} stroke-width="1.6" fill="none"/></svg>`;
   }
   if (name === "slide-relax") {
-    return `<svg ${W} viewBox="0 0 230 160" role="img" aria-label="Photo of a lecture slide"><rect width="230" height="160" fill="#2A2724"/><path d="M28 22 L206 14 L212 128 L22 134 Z" fill="#F4F2EC"/>
-      <g fill="#30343A" font-family="-apple-system, Helvetica, Arial" ><text x="40" y="44" font-size="12" font-weight="600" transform="rotate(-2 40 44)">Relaxation</text></g>
-      <g stroke="#9AA0A8" stroke-width="3" stroke-linecap="round" transform="rotate(-2 40 60)"><path d="M40 62h120M40 76h96M40 90h130M40 104h70"/></g>
-      <rect x="150" y="84" width="40" height="30" rx="3" fill="#82AAF1" opacity=".55" transform="rotate(-2 150 84)"/>
-      <ellipse cx="115" cy="160" rx="120" ry="18" fill="#1D1B19"/></svg>`;
+    return `<svg ${W} viewBox="0 0 230 160" role="img" aria-label="Photo of a lecture slide"><rect width="230" height="160" ${fl(PIC.room)}/><path d="M28 22 L206 14 L212 128 L22 134 Z" ${fl(PIC.board)}/>
+      <g ${fl(PIC.slideInk)} font-family="-apple-system, Helvetica, Arial" ><text x="40" y="44" font-size="12" font-weight="600" transform="rotate(-2 40 44)">Relaxation</text></g>
+      <g ${sk(PIC.grey)} stroke-width="3" stroke-linecap="round" transform="rotate(-2 40 60)"><path d="M40 62h120M40 76h96M40 90h130M40 104h70"/></g>
+      <rect x="150" y="84" width="40" height="30" rx="3" ${fl(PIC.sky)} opacity=".55" transform="rotate(-2 150 84)"/>
+      <ellipse cx="115" cy="160" rx="120" ry="18" ${fl(PIC.room)}/></svg>`;
   }
   if (name === "timetable") {
-    const cols = ["#F1A08F","#F2CF88","#82AAF1","#BFD8B8"]; let cells = "";
-    for (let d = 0; d < 5; d++) for (let h = 0; h < 4; h++) if ((d * 3 + h) % 3 !== 1) cells += `<rect x="${34 + d * 38}" y="${36 + h * 28}" width="34" height="24" rx="2" fill="${cols[(d + h) % 4]}" opacity=".75"/>`;
-    return `<svg ${W} viewBox="0 0 230 160" role="img" aria-label="Photo of a printed timetable"><rect width="230" height="160" fill="#CFCBC2"/><rect x="14" y="10" width="206" height="146" fill="#FBFAF6" transform="rotate(-1.5 115 80)"/>
-      <g transform="rotate(-1.5 115 80)"><g fill="#8A8F96" font-size="8" font-family="-apple-system, Helvetica, Arial">${(lang === "he" ? ["א׳","ב׳","ג׳","ד׳","ה׳"].reverse() : ["Sun","Mon","Tue","Wed","Thu"]).map((d, i) => `<text x="${40 + i * 38}" y="28">${d}</text>`).join("")}</g>${cells}</g></svg>`;
+    const cols = ["var(--coral)", "var(--butter)", "var(--sky)", mixc("coral", 50, "butter")]; let cells = "";
+    for (let d = 0; d < 5; d++) for (let h = 0; h < 4; h++) if ((d * 3 + h) % 3 !== 1) cells += `<rect x="${34 + d * 38}" y="${36 + h * 28}" width="34" height="24" rx="2" ${fl(cols[(d + h) % 4])} opacity=".75"/>`;
+    return `<svg ${W} viewBox="0 0 230 160" role="img" aria-label="Photo of a printed timetable"><rect width="230" height="160" ${fl(PIC.tray)}/><rect x="14" y="10" width="206" height="146" ${fl(PIC.paper)} transform="rotate(-1.5 115 80)"/>
+      <g transform="rotate(-1.5 115 80)"><g ${fl(PIC.printInk)} font-size="8" font-family="-apple-system, Helvetica, Arial">${(lang === "he" ? ["א׳","ב׳","ג׳","ד׳","ה׳"].reverse() : ["Sun","Mon","Tue","Wed","Thu"]).map((d, i) => `<text x="${40 + i * 38}" y="28">${d}</text>`).join("")}</g>${cells}</g></svg>`;
   }
   if (name === "link-graph") {
-    return `<svg ${W} viewBox="0 0 160 70" aria-hidden="true"><rect width="160" height="70" fill="#1F2D44"/><g stroke="#7FB0FF" stroke-width="1.6" fill="#1F2D44"><path d="M30 20L70 40L110 18L140 46M70 40L60 62" fill="none"/><circle cx="30" cy="20" r="5"/><circle cx="70" cy="40" r="5" fill="#F2CF88" stroke="#F2CF88"/><circle cx="110" cy="18" r="5"/><circle cx="140" cy="46" r="5"/><circle cx="60" cy="62" r="5"/></g></svg>`;
+    return `<svg ${W} viewBox="0 0 160 70" aria-hidden="true"><rect width="160" height="70" ${fl(PIC.night)}/><g style="stroke:${PIC.sky};fill:${PIC.night}" stroke-width="1.6"><path d="M30 20L70 40L110 18L140 46M70 40L60 62" style="fill:none"/><circle cx="30" cy="20" r="5"/><circle cx="70" cy="40" r="5" style="fill:${PIC.butter};stroke:${PIC.butter}"/><circle cx="110" cy="18" r="5"/><circle cx="140" cy="46" r="5"/><circle cx="60" cy="62" r="5"/></g></svg>`;
   }
   return "";
 }
 function page(title, thumb) { // first page of a PDF: the real one when its adder made a thumbnail (live), else drawn
   if (thumb && /^(https:|blob:)/.test(thumb)) return `<img class="pg-thumb" src="${esc(thumb)}" alt="" loading="lazy" decoding="async">`;
   const s = esc(title.replace(/\.pdf$/i, "")).slice(0, 34);
-  return `<svg viewBox="0 0 100 130" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="100" height="130" fill="#fff"/>
-    <text x="10" y="20" font-size="6.4" font-weight="700" fill="#22262A" font-family="-apple-system, Helvetica, Arial">${s}</text>
-    <g fill="#D3D6DA"><rect x="10" y="30" width="62" height="2.6" rx="1"/><rect x="10" y="40" width="80" height="2.2" rx="1"/><rect x="10" y="46" width="74" height="2.2" rx="1"/><rect x="10" y="52" width="78" height="2.2" rx="1"/><rect x="10" y="58" width="50" height="2.2" rx="1"/>
+  return `<svg viewBox="0 0 100 130" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="100" height="130" ${fl(PIC.paper)}/>
+    <text x="10" y="20" font-size="6.4" font-weight="700" ${fl(PIC.pageInk)} font-family="-apple-system, Helvetica, Arial">${s}</text>
+    <g ${fl(PIC.pageLine)}><rect x="10" y="30" width="62" height="2.6" rx="1"/><rect x="10" y="40" width="80" height="2.2" rx="1"/><rect x="10" y="46" width="74" height="2.2" rx="1"/><rect x="10" y="52" width="78" height="2.2" rx="1"/><rect x="10" y="58" width="50" height="2.2" rx="1"/>
     <rect x="10" y="70" width="80" height="2.2" rx="1"/><rect x="10" y="76" width="70" height="2.2" rx="1"/><rect x="10" y="82" width="76" height="2.2" rx="1"/></g>
-    <rect x="10" y="92" width="38" height="26" rx="2" fill="#EEF1F5"/><path d="M14 112l9-9 7 6 6-8 8 11" stroke="#9EB3D4" stroke-width="1.4" fill="none"/></svg>`;
+    <rect x="10" y="92" width="38" height="26" rx="2" ${fl(PIC.pageFig)}/><path d="M14 112l9-9 7 6 6-8 8 11" ${sk(PIC.sky)} stroke-width="1.4" fill="none"/></svg>`;
 }
 
 /* The demo's things are titled by the same rules as the live page's (live.js itemFrom; launch QA N1/N2). */
@@ -848,7 +862,7 @@ function sheet(it) {
 const tileCap = it => it.kind === "link" ? String(it.dom || "").replace(/^www\./, "") : it.kind === "note" ? String(it.text || "").split("\n")[0].slice(0, 80) : capOf(it);
 const capOf = it => it.kind === "note" ? "" : String(it.title || it.dom || "").replace(/\.(pdf|docx?|pptx?|key)$/i, "");
 // A site's icon without fetching anything (link previews never call out): its first letter on one of the brand's pale fills
-const MONO = [["#E4EDFC", "#345EA0"], ["#FBE4DD", "#8A4536"], ["#FAEBCB", "#70510D"], ["#E7EFE9", "#2F5B45"]];
+const MONO = [["var(--sky-fill)", "var(--ink)"], ["var(--coral-fill)", "var(--ink)"], ["var(--butter-fill)", "var(--ink)"]];   // tokens.css
 function mono(dom) {
   const d = String(dom || "").replace(/^www\./, ""), [bg, fg] = MONO[[...d].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7) % MONO.length];
   return `<span class="mono" aria-hidden="true" style="background:${bg};color:${fg}">${esc(([...d][0] || "?").toUpperCase())}</span>`;
@@ -935,8 +949,8 @@ function land(it, grid) { // a sheet lands at the front of its week; the others 
   if (seat) { const sr = seat.getBoundingClientRect(), er = el.getBoundingClientRect();
     const dx = sr.left + sr.width / 2 - (er.left + er.width / 2), dy = sr.top + sr.height / 2 - (er.top + er.height / 2), rot = dx < 0 ? 10 : -10;
     seat.closest(".seat")?.classList.add("adding"); setTimeout(() => seat.closest(".seat")?.classList.remove("adding"), dur);
-    el.animate([{ transform: `translate(${dx}px,${dy}px) rotate(${rot}deg) scale(.42)`, opacity: .2, boxShadow: "0 20px 40px rgba(0,0,0,.18)" }, { opacity: 1, offset: .25 },
-      { transform: "translate(0,-6px) rotate(-1deg) scale(1.02)", boxShadow: "0 16px 30px rgba(0,0,0,.14)", offset: .7 }, { transform: "none", opacity: 1 }], { duration: Math.round(dur * 1.5), easing: ease });
+    el.animate([{ transform: `translate(${dx}px,${dy}px) rotate(${rot}deg) scale(.42)`, opacity: .2, boxShadow: `0 20px 40px rgb(${shadeRGB()} / .18)` }, { opacity: 1, offset: .25 },
+      { transform: "translate(0,-6px) rotate(-1deg) scale(1.02)", boxShadow: `0 16px 30px rgb(${shadeRGB()} / .14)`, offset: .7 }, { transform: "none", opacity: 1 }], { duration: Math.round(dur * 1.5), easing: ease });
   } else el.animate([{ transform: "translateY(-18px) scale(.9)", opacity: 0 }, { opacity: 1, offset: .35 }, { transform: "none", opacity: 1 }], { duration: dur, easing: ease });
 }
 function addItem(it, announce = true) {
@@ -1087,7 +1101,7 @@ function openItem(id, from, dir = 0) {
     <div class="lift-stage"><div class="bigsheet">${media}<div class="stuck" role="group" aria-label="Stickers">${STICKERS.map(s => stButton(it, s)).join("")}</div></div>
       <aside class="tag"><button class="close" data-act="close" aria-label="Close">${ic("x","s")}</button>
         <div class="from"><span class="ini" aria-hidden="true">${esc((it.by || "?")[0])}</span><div><b><bdi>${esc(it.by)}</bdi></b><small>put this down ${esc(it.ago === "now" ? "just now" : it.ago + (/^\d/.test(it.ago) ? " ago" : ""))}</small></div></div>
-        <p class="where"><b>${esc(where)}</b>${it.meta && it.kind !== "pdf" ? `<br>${esc(it.meta)}` : ""}${it.also?.length ? `<br>Also added by <bdi>${esc(it.also.join(", "))}</bdi>` : ""}${it.orig ? `<br>Was ${esc(it.orig)}` : ""}${dueSoon(it) ? `<br><span class="due" style="color:var(--ink);padding:1px 6px;border-radius:6px;background:color-mix(in srgb, var(--butter) 42%, var(--sheet))">Due ${esc(it.due)}</span>` : ""}${LIVE ? "" : `<br>Saved by ${saves} people`}</p>
+        <p class="where"><b>${esc(where)}</b>${it.meta && it.kind !== "pdf" ? `<br>${esc(it.meta)}` : ""}${it.also?.length ? `<br>Also added by <bdi>${esc(it.also.join(", "))}</bdi>` : ""}${it.orig ? `<br>Was ${esc(it.orig)}` : ""}${dueSoon(it) ? `<br><span class="due" style="color:var(--ink);padding:1px 6px;border-radius:6px;background:color-mix(in srgb, var(--butter-muted) 42%, var(--sheet))">Due ${esc(it.due)}</span>` : ""}${LIVE ? "" : `<br>Saved by ${saves} people`}</p>
         <div class="acts">${primary}</div>
         <div class="pass-to" hidden role="group" aria-label="Pass to"></div>
         <div class="more-acts">${c && c.here ? `<button class="btn tile" data-act="pass-menu" data-id="${it.id}" aria-expanded="false">${ic("people","s")}<span>Pass to…</span></button>` : ""}<a class="btn tile" href="https://wa.me/?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener noreferrer">${ic("chat","s")}<span>WhatsApp</span></a>
@@ -1387,12 +1401,12 @@ function qr(seed) { // real, scannable QR of the invite link (qrcode-generator, 
   if (!window.qrcode && !qrFailed) { loadQR(); return `<span class="qr-wait" data-seed="${esc(seed)}" aria-hidden="true"></span>`; }
   if (window.qrcode) { const q = qrcode(0, "M"); q.addData(joinLink(seed)); q.make(); const n = q.getModuleCount(); let d = "";
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c} ${r}h1v1h-1z`;
-    return `<svg viewBox="-2 -2 ${n + 4} ${n + 4}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`; }
+    return `<svg viewBox="-2 -2 ${n + 4} ${n + 4}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" fill="white"/><path d="${d}" fill="black"/></svg>`; }
   let h = 0; for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   const n = 25, cells = []; const rnd = () => (h = (h * 1103515245 + 12345) >>> 0) / 4294967296;
-  const finder = (x, y) => `<rect x="${x}" y="${y}" width="7" height="7" fill="#000"/><rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="#fff"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3" fill="#000"/>`;
+  const finder = (x, y) => `<rect x="${x}" y="${y}" width="7" height="7" fill="black"/><rect x="${x + 1}" y="${y + 1}" width="5" height="5" fill="white"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3" fill="black"/>`;
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const inF = (x < 8 && y < 8) || (x > 16 && y < 8) || (x < 8 && y > 16); if (!inF && rnd() > .52) cells.push(`<rect x="${x}" y="${y}" width="1" height="1"/>`); }
-  return `<svg viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect width="${n}" height="${n}" fill="#fff"/><g fill="#000">${cells.join("")}</g>${finder(0,0)}${finder(18,0)}${finder(0,18)}</svg>`;
+  return `<svg viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg"><rect width="${n}" height="${n}" fill="white"/><g fill="black">${cells.join("")}</g>${finder(0,0)}${finder(18,0)}${finder(0,18)}</svg>`;
 }
 function openProjector() {
   const c = S.view === "class" ? theClass() : course(); const code = c.invite.slice(0, 3) + "‑" + c.invite.slice(3);

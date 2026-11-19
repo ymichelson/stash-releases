@@ -7,7 +7,7 @@
 // VERSION with the commit, the same stamp as sw.js.
 (() => {
   "use strict";
-  const VERSION = "hub-pwa-13-6d03e82f";
+  const VERSION = "hub-pwa-14-0320db90";
   const sw = navigator.serviceWorker, controller = sw?.controller;
   if (!controller || !window.caches || !window.MessageChannel) return;   // first visit, or no service worker: nothing to mix
   const asked = new Promise(resolve => {

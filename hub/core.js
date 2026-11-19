@@ -1355,8 +1355,8 @@ const PHOTO_RE = /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/;
 export const Profile = Object.freeze({
   /** The 8 colours (index = what the server keeps). Pale fill + dark ink (light), deep fill + pale ink (dark). */
   COLORS: Object.freeze([
-    { id: "coral",  light: ["#FBE4DD", "#8A4536"], dark: ["#4A2D26", "#F5BFB1"] },
-    { id: "butter", light: ["#FAEBCB", "#70510D"], dark: ["#463A1F", "#F2D58F"] },
+    { id: "coral",  light: ["#FBE4DD", "#202427"], dark: ["#4A2D26", "#F5BFB1"] },
+    { id: "butter", light: ["#FAEBCB", "#202427"], dark: ["#463A1F", "#F2D58F"] },
     { id: "sky",    light: ["#E4EDFC", "#345EA0"], dark: ["#26334A", "#A9C4F5"] },
     { id: "sage",   light: ["#E2EFE4", "#3C6B47"], dark: ["#26382B", "#A9D3B2"] },
     { id: "lilac",  light: ["#ECE6F7", "#5B4791"], dark: ["#332B45", "#CBBDF0"] },

@@ -6,6 +6,9 @@
 <title>People Near You · Stash</title>
 <meta name="description" content="Nearby sharing for the class hub — prototype. Browser to browser over WebRTC; a stub server only introduces you.">
 <meta name="robots" content="noindex">
+<link rel="stylesheet" href="../tokens.css">
+<meta name="theme-color">
+<script src="../theme-color.js"></script>
 <style>
 /* Hebrew letters: SF Hebrew on Apple devices (the system font comes first), Heebo everywhere else (Android, Windows).
    Self-hosted (the CSP allows only this site); Hebrew range only, so Latin stays SF Pro / the system font. vendor/README.md */
@@ -13,35 +16,32 @@
   unicode-range:U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F; }
 /* Hebrew reads better a little more open (no ascender/descender rhythm to lean on) */
 :lang(he) p, :lang(he) li, :lang(he) .k-note p, :lang(he) .meta { line-height:1.55; }
-/* Nearby sharing — PROTOTYPE (docs/shared/NEARBY.md). Paper Folios tokens + hub-design's rules (HUB-DESIGN.md):
+/* Nearby sharing — PROTOTYPE (docs/shared/NEARBY.md). tokens.css + hub-design's rules (HUB-DESIGN.md):
    looking = thin SKY rings (`.nearby-anim`, same as the hub's Bring someone in → Nearby tile; voice auras stay on the
    notch); progress is INK; no toast stack — the receiver gets one panel. */
 :root{
-  --paper:#F6F3EC; --sheet:#FFFEFB; --sheet-hover:#FFFFFF; --well:#EDE9E1; --ink:#202427; --ink-2:#646A73;
-  --hair:rgba(32,36,39,.09); --hair-2:rgba(32,36,39,.16);
-  --sky:#82AAF1; --focus:#345EA0; --ease-out:cubic-bezier(.23,1,.32,1);
-  --btn:#202427; --btn-fg:#FFFFFF; --btn-hover:#30353A;
-  --sheet-shadow:0 1px 3px rgba(0,0,0,.06); --lift-shadow:0 3px 8px rgba(0,0,0,.09);
-  --float-shadow:0 10px 30px rgba(40,32,20,.14), 0 1px 3px rgba(0,0,0,.08);
+  /* colours: ../tokens.css (one colour system, 29 Oct 2026); this page's own names for them */
+  --sheet:var(--surface); --sheet-hover:var(--surface-hover);
+  --hair:var(--hairline); --hair-2:rgb(var(--ink-rgb) / .16);
+  --ease-out:cubic-bezier(.23,1,.32,1);
+  --btn:var(--primary); --btn-fg:var(--on-primary); --btn-hover:color-mix(in srgb, var(--primary) 88%, var(--on-primary));
+  --sheet-shadow:0 1px 3px rgb(var(--shade-rgb) / .06); --lift-shadow:0 3px 8px rgb(var(--shade-rgb) / .09);
+  --float-shadow:0 10px 30px rgb(var(--shade-rgb) / .14), 0 1px 3px rgb(var(--shade-rgb) / .08);
   --text:-apple-system,"SF Pro Text",BlinkMacSystemFont,"Stash Hebrew",system-ui,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
   --display:-apple-system,"SF Pro Display",BlinkMacSystemFont,"Stash Hebrew",system-ui,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
   --spring:cubic-bezier(.22,1,.36,1);
-  color-scheme:light;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
-    --paper:#211E19; --sheet:#302B25; --sheet-hover:#36312A; --well:#2A2621; --ink:#EFEAE1; --ink-2:#B5AC9E;
-    --hair:rgba(239,234,225,.10); --hair-2:rgba(239,234,225,.18); --sky:#6584B8; --focus:#82AAF1;
-    --btn:#EFEAE1; --btn-fg:#211E19; --btn-hover:#FFFFFF;
-    --sheet-shadow:0 1px 2px rgba(0,0,0,.30); --lift-shadow:0 3px 8px rgba(0,0,0,.4);
-    --float-shadow:0 12px 32px rgba(0,0,0,.45), 0 1px 2px rgba(0,0,0,.3);
-    color-scheme:dark;
+    --hair-2:rgb(var(--ink-rgb) / .18);
+    --sheet-shadow:0 1px 2px rgb(var(--shade-rgb) / .30); --lift-shadow:0 3px 8px rgb(var(--shade-rgb) / .4);
+    --float-shadow:0 12px 32px rgb(var(--shade-rgb) / .45), 0 1px 2px rgb(var(--shade-rgb) / .3);
   }
 }
 :root[data-theme="dark"]{
-  --paper:#211E19; --sheet:#302B25; --sheet-hover:#36312A; --well:#2A2621; --ink:#EFEAE1; --ink-2:#B5AC9E;
-  --hair:rgba(239,234,225,.10); --hair-2:rgba(239,234,225,.18); --sky:#6584B8; --focus:#82AAF1;
-  --btn:#EFEAE1; --btn-fg:#211E19; --btn-hover:#FFFFFF; color-scheme:dark;
+  --hair-2:rgb(var(--ink-rgb) / .18);
+  --sheet-shadow:0 1px 2px rgb(var(--shade-rgb) / .30); --lift-shadow:0 3px 8px rgb(var(--shade-rgb) / .4);
+  --float-shadow:0 12px 32px rgb(var(--shade-rgb) / .45), 0 1px 2px rgb(var(--shade-rgb) / .3);
 }
 *,*::before,*::after{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
@@ -97,7 +97,7 @@ h1{font:500 22px/1.2 var(--display);letter-spacing:-.015em}
 .looking{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:12px;padding:24px 0;text-align:center}
 /* Same as site/hub's Bring someone in → Nearby tile. */
 .nearby-anim{position:relative;width:84px;height:84px;margin:4px auto 10px}
-.nearby-anim span{position:absolute;inset:0;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--sky);opacity:0;animation:ring 2.4s var(--ease-out) infinite}
+.nearby-anim span{position:absolute;inset:0;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--sky-muted);opacity:0;animation:ring 2.4s var(--ease-out) infinite}
 .nearby-anim span:nth-child(2){animation-delay:.8s} .nearby-anim span:nth-child(3){animation-delay:1.6s}
 .nearby-anim i{position:absolute;inset:30px;border-radius:50%;background:var(--ink)}
 @keyframes ring{from{transform:scale(.4);opacity:.9}to{transform:scale(1);opacity:0}}
@@ -119,15 +119,15 @@ h1{font:500 22px/1.2 var(--display);letter-spacing:-.015em}
 .dock .btn.stop{flex:none;min-width:110px}
 .soundline{margin-top:22px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:14px;color:var(--ink-2)}
 /* Static: the ticking "0:48" already says the mic is live. */
-.soundline .dot{width:8px;height:8px;border-radius:50%;background:var(--sky)}
+.soundline .dot{width:8px;height:8px;border-radius:50%;background:var(--sky-muted)}
 .soundline b{color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums}
 .textbtn.quiet{color:var(--ink-2);font-weight:400}
 .room{font-size:13px;color:var(--ink-2);margin-top:22px;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.room input{width:84px;border:0;border-radius:8px;background:var(--well);padding:6px 10px;font:500 15px/1 var(--text);letter-spacing:.12em;
+.room input{width:84px;border:0;border-radius:8px;background:var(--well);color:var(--ink-2);padding:6px 10px;font:500 15px/1 var(--text);letter-spacing:.12em;
   text-align:center;box-shadow:inset 0 0 0 1px var(--hair)}
 
 /* Asking card (receiver) and toasts */
-.scrim{position:fixed;inset:0;z-index:20;background:rgba(20,16,10,.28);display:flex;align-items:flex-end;justify-content:center;animation:fade .16s ease-out both}
+.scrim{position:fixed;inset:0;z-index:20;background:rgb(var(--shade-rgb) / .28);display:flex;align-items:flex-end;justify-content:center;animation:fade .16s ease-out both}
 @media (min-width:700px){ .scrim{align-items:center} }
 @keyframes fade{from{opacity:0}to{opacity:1}}
 .panel{width:100%;max-width:440px;background:var(--sheet);border-radius:20px 20px 0 0;padding:22px 20px calc(20px + env(safe-area-inset-bottom));

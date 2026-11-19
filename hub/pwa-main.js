@@ -267,8 +267,8 @@ const standaloneOpen = standalone ? (ls.set("standaloneOpens", ls.get("standalon
 // ——— Default UI (quiet, in the hub's tokens; transform + opacity only; Reduce Motion: fades) ———
 const css = `
 .spwa{position:fixed;left:50%;z-index:60;width:min(440px,calc(100% - 24px));translate:-50% 0;
-  bottom:calc(84px + env(safe-area-inset-bottom));background:var(--sheet,#FFFEFB);color:var(--ink,#202427);
-  border-radius:16px;box-shadow:0 0 0 1px var(--hair,rgba(32,36,39,.09)),0 12px 32px rgba(0,0,0,.14);
+  bottom:calc(84px + env(safe-area-inset-bottom));background:var(--surface);color:var(--ink);
+  border-radius:16px;box-shadow:0 0 0 1px var(--hairline),0 12px 32px rgb(var(--shade-rgb) / .14);
   padding:16px 16px 14px;font:400 15px/1.4 var(--font,-apple-system,system-ui,sans-serif);
   animation:spwa-in var(--spring-dur,460ms) var(--spring,cubic-bezier(.2,.9,.25,1.08)) both}
 .spwa.out{animation:spwa-out .18s ease-out both}
@@ -276,22 +276,22 @@ const css = `
 @keyframes spwa-out{to{opacity:0;transform:translateY(10px)}}
 @media (prefers-reduced-motion: reduce){.spwa{animation:spwa-fade .15s ease-out both}.spwa.out{animation:spwa-fadeout .15s both}}
 @keyframes spwa-fade{from{opacity:0}to{opacity:1}} @keyframes spwa-fadeout{to{opacity:0}}
-.spwa b{font-weight:500}.spwa p{margin:4px 0 0;color:var(--ink2,#646A73);font-size:14px}
+.spwa b{font-weight:500}.spwa p{margin:4px 0 0;color:var(--ink-2);font-size:14px}
 .spwa .row{display:flex;gap:10px;align-items:center}.spwa .grow{flex:1;min-width:0}
 .spwa img{width:44px;height:44px;border-radius:10px;flex:none}
 .spwa .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
 .spwa button{font:500 15px/1 inherit;min-height:40px;padding:0 16px;border-radius:10px;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.spwa .primary{background:var(--primary,#202427);color:var(--on-primary,#fff)}
-.spwa .quiet{background:transparent;color:var(--ink2,#646A73)}
+.spwa .primary{background:var(--primary);color:var(--on-primary)}
+.spwa .quiet{background:transparent;color:var(--ink-2)}
 .spwa .share{display:inline-block;vertical-align:-3px;width:16px;height:18px}
 .spwa-chip{position:fixed;z-index:59;left:50%;translate:-50% 0;bottom:calc(84px + env(safe-area-inset-bottom));
-  background:var(--sheet,#FFFEFB);color:var(--ink,#202427);border-radius:999px;padding:8px 14px;font:500 13px/1 var(--font,system-ui);
-  box-shadow:0 0 0 1px var(--hair,rgba(32,36,39,.09)),0 6px 18px rgba(0,0,0,.10);display:flex;gap:8px;align-items:center;
+  background:var(--surface);color:var(--ink);border-radius:999px;padding:8px 14px;font:500 13px/1 var(--font,system-ui);
+  box-shadow:0 0 0 1px var(--hairline),0 6px 18px rgb(var(--shade-rgb) / .10);display:flex;gap:8px;align-items:center;
   transition:opacity .2s ease-out,transform .2s cubic-bezier(.23,1,.32,1)}
 .spwa-chip[hidden]{display:flex!important;opacity:0;transform:translateY(8px);pointer-events:none}
-.spwa-chip button{border:0;background:none;font:inherit;color:var(--sky-ink,#345EA0);text-decoration:underline;padding:0;cursor:pointer}
+.spwa-chip button{border:0;background:none;font:inherit;color:var(--sky-text);text-decoration:underline;padding:0;cursor:pointer}
 .spwa-list{display:grid;gap:8px;margin-top:12px}
-.spwa-list button{text-align:start;background:var(--well,#EDE9E1);color:var(--ink,#202427);min-height:44px}`;
+.spwa-list button{text-align:start;background:var(--well);color:var(--ink);min-height:44px}`;
 let styled = false;
 function ensureStyle() { if (styled) return; styled = true; const s = document.createElement("style"); s.textContent = css; document.head.append(s); }
 const shown = {};
