@@ -20,6 +20,7 @@ import { createR3 } from "./r3.js";
 import { createSmartBoard } from "./smart/smart-board.js";   // ?board=smart: the whiteboard builds itself from the lecture (prototype)
 import { weeklySheet, canSendWeekly } from "./weekly-sheet.js";   // build 3: the weekly WhatsApp text for the rep
 import { renderTranscriptView } from "./transcript-view.js";   // the transcript as readable paragraphs (22 Nov)
+import { createAsk } from "./ask-ui.js";   // Ask Stash: the Mac's built-in AI answers, only for you (22 Nov)
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -46,6 +47,8 @@ const r3 = params.get("design") !== "old" || smartOn ? createR3({ S, h, $, $$, e
   pic: (it) => pic(it), fillImages: (el) => fillImages(el), dragToBoard: (e, el, d) => dragToBoard(e, el, d), dropImage: (f) => dropImage(f),
   recapWin: () => recapWin(), inviteSheet: () => inviteSheet(), openDesk: () => openDesk() }) : null;
 if (r3) document.documentElement.dataset.design = "r3";
+// Ask Stash (J2, J11, J12): inside the Mac app its built-in AI answers on this Mac; on the web the bar says where it works
+S.askUI = createAsk({ S, h, $, esc, icon, toast, sphere, stamp, bounds: () => r3?.bounds() });
 const smart = S.smart = smartOn ? createSmartBoard({ S, h, $, $$, esc, icon, stamp, toast, sphere, pic: (it) => pic(it), fillImages: (el) => fillImages(el) }) : null;
 
 // ── boot ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -192,7 +195,7 @@ async function openDesk() {
   if (r3) r3.shell(main); else shell(S.cls.name, courseSide(), main);
   smart?.prepare(S.cls.class_id);
   const surf = $(".surface", main);
-  S.cv = createCanvas(surf, { render: renderObj, onChange: canvasChanged, onSelect: () => {}, onAsk: () => toast("Ask Stash comes with the Mac app"), me: S.me.name,
+  S.cv = createCanvas(surf, { render: renderObj, onChange: canvasChanged, onSelect: () => {}, onAsk: (list) => S.askUI.about(list), me: S.me.name,
     history: { undo: () => S.bs?.undo(), redo: () => S.bs?.redo() }, ...(r3 ? { bounds: () => r3.bounds(), onPinchOut: () => r3.setZoom(1) } : {}) });
   S.sync = new DeskSync({ call: S.be.call, channel: S.ch, classId: S.cls.class_id, sessionId: sid,
     // a big room spreads its pulls over the server's notice gap, so one change isn't 300 pulls in the same millisecond
@@ -446,7 +449,7 @@ function renderTranscript(body = $('[data-win="transcript"] .win-body')) {
         text: `“${text.length > 280 ? text.slice(0, 279) + "…" : text}” · ${stamp(at)}`, fill: "sky", scope: "class", by: S.me.name }, "Quote on the whiteboard");
       toast("Quoted on the whiteboard");
     },
-    ask: () => toast("Asking Stash works in Stash on the Mac for now: it answers on your own computer."),
+    ask: (text) => S.askUI.ask("Explain this simply", { focus: text }),
   });
 }
 

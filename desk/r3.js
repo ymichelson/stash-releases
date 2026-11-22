@@ -5,7 +5,7 @@
 //  · Live drops = the Shelf: newest first, big pictures, a thin lecture clock on top
 //  · zoom out with a click: the lectures side by side, then the whole term on one canvas, whose free space early in
 //    the term shows what helps now (exams, the study guide, the class's most saved)
-//  · Stash = a bar on the canvas (Ask stays on the Mac, J2; Catch me up and Recap work here)
+//  · Stash = a bar on the canvas (Ask answers with the Mac's built-in AI, ask-ui.js; on the web it says so, J2; Catch me up and Recap work everywhere)
 // desk.js calls into this through `createR3(api)`; everything it needs from the desk comes in `api`.
 import { glyph } from "./art.js";
 import { rowsOf, card as datesOf, upcoming, daysLeft, fromSyllabus, toSave, reminderText, dayLabel, timeLabel } from "../hub/classdates.js";   // build 6: the dates card
@@ -41,7 +41,8 @@ export function createR3(api) {
         <div class="r3-floats">
           <button type="button" class="r3-plus" data-r3="add" aria-label="Add to the whiteboard" aria-haspopup="menu" title="Add a note, shape or text">${icon("plus", "s")}</button>
           <form class="r3-stash" role="search" aria-label="Stash"><span class="sph" aria-hidden="true"></span>
-            <input aria-label="Ask Stash" title="Asking Stash answers in Stash on your Mac. Here: Catch me up and the recap." placeholder="Ask Stash about this lecture…" autocomplete="off"><span class="only">${icon("lock", "xs")}Only you</span>
+            ${S.askUI?.on ? `<input aria-label="Ask Stash" title="Stash's AI answers on this Mac. Only you see the question and the answer." placeholder="Ask Stash about this lecture…" autocomplete="off">`
+              : `<input aria-label="Ask Stash works in the Stash app on a Mac" readonly tabindex="-1" title="Ask Stash answers on your own Mac, in the Stash app. Here: Catch me up and the recap." placeholder="Ask Stash works in the Mac app">`}<span class="only">${icon("lock", "xs")}Only you</span>
             <button type="button" class="pick" data-r3="catchup">${icon("clock", "s")}Catch me up</button>
             <button type="button" data-r3="recap">${icon("note", "s")}Recap</button></form>
           <div class="r3-stops" role="group" aria-label="Zoom"><i class="thumb" aria-hidden="true"></i>${["Lecture", "Lectures", "Semester"].map((t, i) =>
@@ -283,7 +284,7 @@ export function createR3(api) {
     stage.dataset.zoom = String(z);   // routing (what takes the clicks) and assistive tech; the picture comes from the spring
     $$(".r3-stops button").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.zoom === z)));
     $(".r3-zoom", stage).setAttribute("aria-hidden", String(z === 0));
-    const stash = $(".r3-stash input"); if (stash) stash.placeholder = z === 0 ? "Ask Stash about this lecture…" : "Ask Stash about the course…";
+    const stash = $(".r3-stash input:not([readonly])"); if (stash) stash.placeholder = z === 0 ? "Ask Stash about this lecture…" : "Ask Stash about the course…";
     const go = () => {
       if (reduce()) { springTo(Z, z, {}, zoomFrame); stage.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 200, easing: "ease-out" }); return; }
       stage.classList.add("zooming"); springTo(Z, z, { response: 0.52 }, zoomFrame, () => stage.classList.remove("zooming"));
@@ -454,7 +455,7 @@ export function createR3(api) {
     });
   }
 
-  // ── Stash bar: Ask stays on the Mac (J2); Catch me up and Recap work here ────────────────────────────────────
+  // ── Stash bar: Ask = ask-ui.js (the Mac's AI, J2); Catch me up and Recap work here ────────────────────────────────────
   function bubbleMotion(b, btn, open) {
     const r = b.getBoundingClientRect(), o = btn?.getBoundingClientRect();
     const dx = o ? o.left + o.width / 2 - (r.left + r.width / 2) : 0, dy = o ? o.top + o.height / 2 - (r.top + r.height / 2) : 8;
@@ -559,7 +560,8 @@ export function createR3(api) {
     // the Stash bar
     if (t.closest(".r3-stash")) return [{ label: "Catch me up on the last 5 minutes", icon: "clock", run: () => catchUp($('[data-r3="catchup"]')) },
       { label: "Open the recap", icon: "note", run: () => api.recapWin() }, "-",
-      { label: "Ask Stash: works in Stash on your Mac", icon: "info", run: () => toast("Asking Stash answers on your own Mac, in the Stash app. Catch me up and the recap work here.") }];
+      S.askUI?.on ? { label: "Summarize this lecture", icon: "note", run: () => S.askUI.ask("Summarize this lecture") }
+        : { label: "Ask Stash: works in Stash on your Mac", icon: "info", run: () => toast("Asking Stash answers on your own Mac, in the Stash app. Catch me up and the recap work here.") }];
     // people (the window, the faces in the bar, the sidebar row)
     if (t.closest('[data-win="people"] .win-body, #faces, [data-r3="win:people"]'))
       return [{ label: "Invite someone to the class", icon: "people", run: () => api.inviteSheet() },
@@ -638,7 +640,7 @@ export function createR3(api) {
       if (a.startsWith("win:")) { setZoom(0); return openWin(a.slice(4)); }
     });
     $(".r3-stash", root)?.addEventListener("submit", (e) => { e.preventDefault(); const i = $("input", e.target);
-      if (i.value.trim()) toast("Asking Stash works in Stash on the Mac for now: it answers on your own computer."); i.value = ""; });
+      if (i.value.trim()) S.askUI?.on ? S.askUI.ask(i.value) : toast("Asking Stash works in Stash on the Mac for now: it answers on your own computer."); i.value = ""; });
     measureStops(); thumbFrame(Z.x);
     // right-click: our menu on the desk, the Shelf and the lectures; text you are typing in keeps the system one
     root.addEventListener("contextmenu", (e) => {

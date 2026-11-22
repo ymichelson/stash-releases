@@ -1,0 +1,62 @@
+/* The lecture transcript, made to be read (transcript-view.js). Tokens only (../hub/tokens.css, desk.css);
+   Hebrew = Rubik through --font ("Stash Hebrew" first). Nothing animates at rest. */
+.tv { position: relative; display: flex; flex-direction: column; height: 100%; }
+.tv-scroll { padding: var(--s-m) var(--s-l) 56px; }
+.tv-p { position: relative; margin: 0 calc(-1 * var(--s-s)) var(--s-m); padding: 6px var(--s-s); border-radius: var(--r-s); cursor: default;
+  transition: background var(--snap); outline: none; }
+.tv-p p { margin: 0; font: 400 14px/22px var(--font); color: var(--ink); text-wrap: pretty; }
+.tv-p[dir="rtl"] p { font-size: 15px; line-height: 24px; }
+@media (hover: hover) { .tv-p:hover { background: var(--hover); } }
+.tv-p:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
+.tv-p.chosen { background: var(--sky-fill); }
+/* the lecturer flagged it ("on the exam", "חשוב"): a thin butter bar at the start side, never butter text */
+.tv-p.cue::before { content: ""; position: absolute; inset-inline-start: -4px; top: 8px; bottom: 8px; width: 2px; border-radius: 1px; background: var(--butter); }
+.tv-s { transition: color 400ms ease; }
+.tv-s.settling { color: var(--ink-2); }
+.tv-s.settling::after { content: ""; display: inline-block; width: 2px; height: 14px; margin-inline-start: 3px; vertical-align: -2px; background: var(--ink-3); border-radius: 1px; }
+.tv-s.fresh { animation: tv-in 320ms cubic-bezier(.2, .7, .3, 1) both; }
+@keyframes tv-in { from { opacity: 0; } to { opacity: 1; } }
+/* a quiet time every few minutes, not per line */
+.tv-mark { display: flex; align-items: center; gap: var(--s-s); margin: var(--s-xs) 0 var(--s-s); color: var(--ink-3); font: 500 11px/14px var(--font); font-variant-numeric: tabular-nums; }
+.tv-mark::after { content: ""; flex: 1; height: 1px; background: var(--hairline); }
+.tv-chapter { display: flex; align-items: baseline; gap: var(--s-s); margin: var(--s-l) 0 var(--s-s); font: 600 15px/20px var(--serif); color: var(--ink); letter-spacing: -.005em; }
+.tv-chapter:first-child { margin-top: var(--s-xs); }
+.tv-chapter span { flex: 1; }
+.tv-chapter time { font: 500 11px/14px var(--font); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.tv-drops { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.tv-drop { width: 44px; height: 33px; padding: 0; border-radius: 5px; overflow: hidden; background: var(--well); box-shadow: 0 0 0 1px var(--hairline); display: grid; place-items: center; }
+.tv-drop img, .tv-drop > * { width: 100%; height: 100%; object-fit: cover; }
+.tv-drops .more { font-size: 11px; color: var(--ink-2); }
+/* follow live: the pill appears only when you scrolled up during a live lecture */
+.tv-now { position: absolute; left: 50%; bottom: var(--s-m); translate: -50% 0; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 var(--s-m);
+  border-radius: 14px; background: var(--primary); color: var(--on-primary); font: 500 12px/1 var(--font); box-shadow: 0 6px 16px rgb(var(--shade-rgb) / .18);
+  animation: tv-pill 260ms cubic-bezier(.2, .9, .3, 1.15) both; }
+.tv-now[hidden] { display: none; }
+.tv-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--recording); }
+@keyframes tv-pill { from { opacity: 0; transform: translateY(6px) scale(.96); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tv-s.fresh, .tv-now { animation: none; } .tv-s { transition: none; } }
+/* drops of the chosen moment, lit on the shelf */
+.tv-lit { box-shadow: 0 0 0 2px var(--sky) !important; }
+/* the summary on top, after class (J21): the recap's points, each jumping to its paragraph */
+.tv-sum { margin: 0 calc(-1 * var(--s-s)) var(--s-l); padding: var(--s-s) var(--s-s) var(--s-m); border-bottom: 1px solid var(--hairline); }
+.tv-sum-head { display: flex; align-items: center; gap: 6px; width: 100%; height: 24px; padding: 0; color: var(--ink-2); font: 600 11px/14px var(--font); letter-spacing: .02em; text-transform: uppercase; text-align: start; }
+.tv-sum[lang="he"] .tv-sum-head { text-transform: none; letter-spacing: 0; font-size: 12px; }
+.tv-sum-head i { width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; rotate: 45deg; margin-top: -3px; transition: rotate var(--snap); }
+.tv-sum.folded .tv-sum-head i { rotate: -45deg; margin-top: 0; }
+.tv-sum[dir="rtl"].folded .tv-sum-head i { rotate: 135deg; }
+.tv-sum.folded .tv-sum-body { display: none; }
+.tv-sum h3 { margin: var(--s-xs) 0 var(--s-s); font: 600 17px/23px var(--serif); letter-spacing: -.005em; color: var(--ink); text-wrap: balance; }
+.tv-sum h4 { margin: var(--s-m) 0 var(--s-xs); font: 600 11px/14px var(--font); color: var(--ink-2); }
+.tv-points { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.tv-points li { display: flex; align-items: baseline; gap: var(--s-s); }
+.tv-pt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 5px var(--s-s); margin-inline-start: calc(-1 * var(--s-s)); border-radius: var(--r-xs); text-align: start; color: var(--ink); transition: background var(--snap); }
+@media (hover: hover) { .tv-pt:hover { background: var(--hover); } }
+.tv-pt:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus); }
+.tv-pt:active { scale: .99; }
+.tv-pt .t { font: 500 14px/20px var(--font); }
+.tv-pt .d { font: 400 13px/19px var(--font); color: var(--ink-2); }
+.tv-moments .tv-pt { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.tv-moments .tv-pt .d { color: var(--ink); flex: 1 1 200px; }
+.tv-pt .tag { flex: none; padding: 0 6px; border-radius: 4px; background: var(--butter-fill); color: var(--ink); font: 500 11px/18px var(--font); }
+.tv-points time { flex: none; font: 500 11px/14px var(--font); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.tv-sum .made { margin: var(--s-s) 0 0; font-size: 11px; line-height: 14px; color: var(--ink-3); }

@@ -106,6 +106,9 @@ export function startCourses(hub) {
   document.head.append(style);
 
   const myName = () => store.get("liveName", "") || (hub.LIVE ? "" : hub.myNameHere());
+  // The name field shows while renaming OR while there's no name yet (a first visit on the web). Either way the typing
+  // is read from the field — before 22 Nov a first-time visitor's typing was wiped on every key and Create never lit up.
+  const editingNow = () => editingName || !myName();
   /** "Bar-Ilan University" / "אוניברסיטת בר-אילן"; in Hebrew without a leading ה so "ב" + it reads right. */
   const phrase = () => { const n = school?.school ? (he ? school.school.he : school.school.en) : school?.name ?? ""; return he && n.startsWith("ה") ? n.slice(1) : n; };
   const at = () => (he ? `ב${phrase()}` : `at ${phrase()}`);
@@ -169,11 +172,11 @@ export function startCourses(hub) {
             <span>${esc(c.course_code || "")}${c.instructor ? `<i class="nc-ins"> · ${esc(c.instructor)}</i>` : ""}${c.course_code || c.instructor ? " · " : ""}${esc(people(c.people))}</span></span>
             <button class="btn" data-act="nc-join" data-i="${i}">${action(c)}</button></div>`).join("")}</div>${list.some(c => !c.already_member) ? agreeLineHtml(hub.lang) : ""}</div>`
       : searching ? `<div class="nc-looking"><i aria-hidden="true"></i>${he ? `מחפשים ב${esc(phrase())}…` : `Looking ${esc(at())}…`}</div>` : "";
-    const me = myName();
+    const me = myName(), typedMe = $("#nc-me")?.value;
     $("#nc-extra").innerHTML = (canBeFound() ? `<div class="nc-line nc-find"><span>${he ? `חברים ללימודים ב${esc(phrase())} יוכלו למצוא אותו לפי השם` : `Classmates ${esc(at())} can find it by its name`}</span>
         <button class="nc-sw" role="switch" aria-checked="${findable}" data-act="nc-findable" aria-label="${esc(he ? "אפשר למצוא אותו" : "Can be found")}"></button></div>` : "")
       + (editingName || !me
-        ? `<div class="nc-line"><label for="nc-me">${T("Your name here")}</label><input class="input" id="nc-me" maxlength="40" value="${esc(me)}" autocomplete="given-name"></div>`
+        ? `<div class="nc-line"><label for="nc-me">${T("Your name here")}</label><input class="input" id="nc-me" maxlength="40" value="${esc(typedMe ?? me)}" autocomplete="given-name"></div>`
         : `<div class="nc-line">${he ? `תופיעו בשם ${esc(me)}` : `You’ll show as ${esc(me)}`}<button class="linkbtn" data-act="nc-rename">${T("Change")}</button></div>`)
       + (limited ? `<p class="nc-err" style="color:var(--ink2)">${T("Too many searches this hour — you can still create it.")}</p>` : "");
     // Create was pressed, but this course is already here: join the classmates in it instead.
@@ -186,8 +189,10 @@ export function startCourses(hub) {
     const b = $("#nc-create");
     b.style.display = d ? "none" : "";
     b.textContent = n ? (he ? `יצירת „${n}”` : `Create “${n}”`) : T("Create Course");
-    b.disabled = !n || !(editingName ? String($("#nc-me")?.value ?? "").trim() : me);
+    syncCreate();
   }
+  /** Create lights up once there's a course name and a name to show as (read from the field while it's shown). */
+  function syncCreate() { const b = $("#nc-create"); if (b) b.disabled = !nameNow() || !(editingNow() ? String($("#nc-me")?.value ?? "").trim() : myName()); }
   function look() {
     clearTimeout(timer);
     const q = nameNow(), u = Schools.serverID(school) ?? (hub.LIVE ? null : 0);
@@ -217,7 +222,7 @@ export function startCourses(hub) {
 
   const failText = e => (e && hub.hooks.failText?.(e)) || T("Couldn’t reach Stash. Check the internet and try again.");
   function err(text) { let p = $(".nc .nc-err.bad"); if (!p) { p = document.createElement("p"); p.className = "nc-err bad"; p.setAttribute("role", "alert"); $("#nc-extra")?.after(p); } p.textContent = text; }
-  function nameToUse() { const v = editingName ? String($("#nc-me")?.value ?? "").trim() : myName(); if (v) store.set("liveName", v); return v; }
+  function nameToUse() { const v = editingNow() ? String($("#nc-me")?.value ?? "").trim() : myName(); if (v) store.set("liveName", v); return v; }
 
   async function create(anyway = false) {
     const dup = !anyway && !duplicate && shown().find(c => c.close);
@@ -266,7 +271,7 @@ export function startCourses(hub) {
   document.addEventListener("input", e => {
     if (e.target.id === "nc-q") { hi = 0; drawSchools(); }
     else if (e.target.id === "nc-name") { duplicate = null; drawCourse(); look(); }
-    else if (e.target.id === "nc-me") drawCourse();
+    else if (e.target.id === "nc-me") syncCreate();   // never redraw the field you're typing in
     else if (e.target.id === "nc-typed") { typed = e.target.value; }
   });
   document.addEventListener("keydown", e => {
