@@ -19,10 +19,7 @@
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <style>
-/* Hebrew letters: SF Hebrew on Apple devices (the system font comes first), Heebo everywhere else (Android, Windows).
-   Self-hosted (the CSP allows only this site); Hebrew range only, so Latin stays SF Pro / the system font. vendor/README.md */
-@font-face { font-family:"Stash Hebrew"; src:url("../hub/vendor/fonts/heebo-hebrew-wght-5.3.0.woff2") format("woff2"); font-weight:100 900; font-display:swap;
-  unicode-range:U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F; }
+/* Hebrew letters: Rubik (from hub/tokens.css), first in the font stacks so every device draws it. */
 /* Hebrew reads better a little more open (no ascender/descender rhythm to lean on) */
 :lang(he) p, :lang(he) li, :lang(he) .k-note p, :lang(he) .meta { line-height:1.55; }
 :root {
@@ -31,8 +28,8 @@
   --hair:var(--hairline); --hair-strong:rgb(var(--ink-rgb) / .16); --sky-pale:var(--sky-fill); --red:var(--recording);
   --shadow-sheet:0 1px 3px rgb(var(--shade-rgb) / .06); --grain:.035;
   --ease-out:cubic-bezier(.23,1,.32,1);
-  --font:-apple-system, BlinkMacSystemFont, "SF Pro Text", "Stash Hebrew", system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-  --display:-apple-system, BlinkMacSystemFont, "SF Pro Display", "Stash Hebrew", system-ui, "Segoe UI", Roboto, sans-serif;
+  --font:"Stash Hebrew", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --display:"Stash Hebrew", -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, "Segoe UI", Roboto, sans-serif;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --hair-strong:rgb(var(--ink-rgb) / .2); --shadow-sheet:0 1px 2px rgb(var(--shade-rgb) / .3); --grain:.045; } }

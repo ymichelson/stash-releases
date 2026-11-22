@@ -10,10 +10,7 @@
 <meta name="theme-color">
 <script src="../theme-color.js"></script>
 <style>
-/* Hebrew letters: SF Hebrew on Apple devices (the system font comes first), Heebo everywhere else (Android, Windows).
-   Self-hosted (the CSP allows only this site); Hebrew range only, so Latin stays SF Pro / the system font. vendor/README.md */
-@font-face { font-family:"Stash Hebrew"; src:url("../vendor/fonts/heebo-hebrew-wght-5.3.0.woff2") format("woff2"); font-weight:100 900; font-display:swap;
-  unicode-range:U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F; }
+/* Hebrew letters: Rubik (from hub/tokens.css), first in the font stacks so every device draws it. */
 /* Hebrew reads better a little more open (no ascender/descender rhythm to lean on) */
 :lang(he) p, :lang(he) li, :lang(he) .k-note p, :lang(he) .meta { line-height:1.55; }
 /* Nearby sharing — PROTOTYPE (docs/shared/NEARBY.md). tokens.css + hub-design's rules (HUB-DESIGN.md):
@@ -27,8 +24,8 @@
   --btn:var(--primary); --btn-fg:var(--on-primary); --btn-hover:color-mix(in srgb, var(--primary) 88%, var(--on-primary));
   --sheet-shadow:0 1px 3px rgb(var(--shade-rgb) / .06); --lift-shadow:0 3px 8px rgb(var(--shade-rgb) / .09);
   --float-shadow:0 10px 30px rgb(var(--shade-rgb) / .14), 0 1px 3px rgb(var(--shade-rgb) / .08);
-  --text:-apple-system,"SF Pro Text",BlinkMacSystemFont,"Stash Hebrew",system-ui,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
-  --display:-apple-system,"SF Pro Display",BlinkMacSystemFont,"Stash Hebrew",system-ui,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  --text:"Stash Hebrew", -apple-system,"SF Pro Text",BlinkMacSystemFont,system-ui,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  --display:"Stash Hebrew", -apple-system,"SF Pro Display",BlinkMacSystemFont,system-ui,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
   --spring:cubic-bezier(.22,1,.36,1);
 }
 @media (prefers-color-scheme: dark){

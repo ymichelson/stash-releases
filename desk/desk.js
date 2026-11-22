@@ -13,8 +13,13 @@ import { createBackend } from "./realtime/backend.js";
 import { resolveConfig } from "./realtime/config.js";
 import { BoardSync, isShared, uuid } from "./realtime/board-sync.js";
 import { DeskSync, throttle, cursorRate, MOVE_MIN } from "./realtime/desk-sync.js";
+import { DeskRoom, visiblePeople, cursorName, pullSpread, followRate } from "./realtime/room.js";
 import { prepareImage } from "./realtime/images.js";
 import { noteParts, invitePreview } from "./realtime/notes.js";
+import { createR3 } from "./r3.js";
+import { createSmartBoard } from "./smart/smart-board.js";   // ?board=smart: the whiteboard builds itself from the lecture (prototype)
+import { weeklySheet, canSendWeekly } from "./weekly-sheet.js";   // build 3: the weekly WhatsApp text for the rep
+import { renderTranscriptView } from "./transcript-view.js";   // the transcript as readable paragraphs (22 Nov)
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -34,7 +39,14 @@ const app = $("#app");
 const S = { be: null, cfg: null, cls: null, me: null, session: null, sync: null, bs: null, ch: null, cv: null, drops: [], lines: [], peers: new Map(),
   here: [], pending: [], route: null };
 window.desk = S;   // for the end-to-end test and for debugging
-S.act = { dropImage: (f) => dropImage(f), dropText: (t) => dropText(t) };
+S.act = { dropImage: (f) => dropImage(f), dropText: (t) => dropText(t), toast: (t) => toast(t) };   // + the Mac app (realtime/mac-bridge.js)
+// The round-3 desk (classhub/DECISIONS.md J13–J20) is the default since 22 Nov; ?design=old keeps the earlier desk for a while.
+const smartOn = params.get("board") === "smart";   // the smart board sits on the r3 whiteboard, so it always uses the r3 desk
+const r3 = params.get("design") !== "old" || smartOn ? createR3({ S, h, $, $$, esc, icon, stamp, tintOf, initial, toast, sphere,
+  pic: (it) => pic(it), fillImages: (el) => fillImages(el), dragToBoard: (e, el, d) => dragToBoard(e, el, d), dropImage: (f) => dropImage(f),
+  recapWin: () => recapWin(), inviteSheet: () => inviteSheet(), openDesk: () => openDesk() }) : null;
+if (r3) document.documentElement.dataset.design = "r3";
+const smart = S.smart = smartOn ? createSmartBoard({ S, h, $, $$, esc, icon, stamp, toast, sphere, pic: (it) => pic(it), fillImages: (el) => fillImages(el) }) : null;
 
 // ── boot ─────────────────────────────────────────────────────────────────────────────────────────────────────
 async function boot() {
@@ -43,10 +55,18 @@ async function boot() {
   try { S.be = await createBackend(S.cfg); }
   catch (e) { return fatal(S.cfg.backend === "live" ? "The class server isn't switched on yet." : "Couldn't reach the class server.", e); }
   document.documentElement.dataset.backend = S.be.kind;
+  // Any answer "members only" while a class is open = you were removed: leave its live channel at once (review R4)
+  const raw = S.be.call;
+  S.be.call = (name, args) => raw(name, args).catch((e) => { S.room?.check(e); throw e; });
+  if (smart && S.be.kind === "mock" && params.has("demo") && !location.hash) await smart.demoClass();   // the smart board prototype's one-link demo
   route();
 }
 addEventListener("hashchange", () => route());
+// Each route() is one visit; an open that's still loading when you've gone elsewhere stops at its next step (found
+// 22 Nov in the Mac app: going back to Classes mid-load left half a desk running — "S.cv is null" errors).
+let visit = 0;
 function route() {
+  visit++;
   const code = params.get("c"), m = location.hash.match(/class=([0-9a-f-]{36})/i);
   if (code && !S.joined) return joinPage(code);
   if (m) return openClass(m[1]);
@@ -85,7 +105,9 @@ async function joinPage(code) {
 }
 const cap = (s) => String(s || "").replace(/^./, (c) => c.toUpperCase());
 const keepParams = () => { const q = new URLSearchParams(params); q.delete("c"); const s = q.toString(); return s ? "?" + s : ""; };
-const go = (classId) => { location.hash = `class=${classId}`; route(); };
+// one route per open: setting a new hash already routes (hashchange); calling route() too opened the class twice at once, and
+// the second open's leaveClass() pulled the board out from under the first (S.cv null errors, found 22 Nov in the Mac app)
+const go = (classId) => { const to = `class=${classId}`; if (location.hash.slice(1) === to) route(); else location.hash = to; };
 function card(inner) { app.replaceChildren(h(`<div class="join-wrap"><div class="join-card"><div class="brand">${MARK}<b>Stash</b></div>${inner}</div></div>`)); }
 
 // ── your classes ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -124,47 +146,66 @@ function stashSide() {
 // ── a class's desk ───────────────────────────────────────────────────────────────────────────────────────────
 async function openClass(classId) {
   leaveClass();
+  const myVisit = visit;
   let cls;
   try { cls = await S.be.call("ch_class", { p_class: classId }); }
-  catch (e) { location.hash = ""; return toast("You're not in that class"); }
+  catch (e) { if (myVisit !== visit) return; location.hash = ""; return toast("You're not in that class"); }
+  if (myVisit !== visit) return;
   S.cls = cls; S.me = { user_id: S.be.uid, name: cls.my_name, tint: tintOf(S.be.uid) };
   const { live } = await S.be.call("ch_live_now");
+  if (myVisit !== visit) return;
   S.session = live.find((l) => l.class_id === classId)?.session || null;
-  S.ch = S.be.joinClass(classId);
-  S.ch.onStatus((s) => { const c = $("#conn"); if (c) { c.dataset.s = s; c.title = s === "SUBSCRIBED" ? "Live" : "Reconnecting…"; } });
-  S.ch.onPresence((list) => { S.here = list.filter((p) => p.u && p.u !== S.be.uid); renderFaces(); refreshMembers(); for (const [u, p] of S.peers) if (!S.here.some((x) => x.u === u)) { p.hide(); S.peers.delete(u); } });
+  // The class's members-only desk topic (its key changes when someone is removed), big-room rules: realtime/room.js
+  S.room = S.ch = new DeskRoom({ be: S.be, classId,
+    onRoom: () => { S.here = seen(S.rawHere); renderFaces(); follow(S.following); },
+    onHere: (r) => { S.hereInfo = r; renderFaces(); presenter(r); },
+    onRemoved: () => { leaveClass(); location.hash = ""; route(); toast("You're no longer in this class"); } });
+  S.ch.onStatus((s) => { const c = $("#conn"); if (c) { c.dataset.s = s; c.title = s === "SUBSCRIBED" ? "Live" : S.room?.big ? "Catching up every few seconds…" : "Reconnecting…"; } });
+  S.ch.onPresence((list) => { S.rawHere = list; S.here = seen(list); renderFaces(); refreshMembers(); for (const [u, p] of S.peers) if (!S.here.some((x) => x.u === u)) { p.hide(); S.peers.delete(u); } });
   S.ch.onBroadcast("cursor", onCursor); S.ch.onBroadcast("drag", onDrag);
-  S.ch.track({ u: S.be.uid, n: S.me.name, t: S.me.tint[0], d: "desk" });
+  S.ch.track({ u: S.be.uid, n: S.me.name, t: S.me.tint[0], d: "desk" });   // not sent in a big room or while you hide someone
+  const room = S.room;
+  if (!(await room.start()) || myVisit !== visit || S.room !== room) return;
   await openDesk();
 }
+// who to show: real members by their own key, never you, never someone you hid (names from the class list)
+const seen = (list) => visiblePeople(list || [], { me: S.be.uid, members: S.cls?.members, hidden: S.room?.hidden });
 let membersT = 0;
 function refreshMembers() {
-  if (!S.cls || S.here.every((p) => S.cls.members.some((m) => m.user_id === p.u))) return;
+  if (!S.cls || (S.rawHere || []).every((p) => !p.u || S.cls.members.some((m) => m.user_id === p.u))) return;
   clearTimeout(membersT); membersT = setTimeout(async () => { const c = await S.be.call("ch_class", { p_class: S.cls.class_id }).catch(() => null);
-    if (c) { S.cls = c; const p = $(".course-head p"); if (p) p.textContent = `${c.member_count} ${c.member_count === 1 ? "person" : "people"} · you are ${S.me.name}`; renderPeople(); renderShelf(); } }, 300);
+    if (c) { S.cls = c; S.here = seen(S.rawHere); renderFaces(); const p = $(".course-head p"); if (p) p.textContent = `${c.member_count} ${c.member_count === 1 ? "person" : "people"} · you are ${S.me.name}`; renderPeople(); renderShelf(); } }, 300);
 }
 function leaveClass() {
-  S.sync?.stop(); S.ch?.leave(); S.sync = S.ch = S.bs = S.cv = null; S.peers.clear(); S.drops = []; S.lines = [];
+  S.sync?.stop(); S.ch?.leave(); S.followCh?.leave(); S.presenterCh?.leave();
+  S.sync = S.ch = S.room = S.bs = S.cv = S.followCh = S.presenterCh = S.hereInfo = null; S.following = null; S.rawHere = []; S.here = [];
+  S.peers.clear(); S.drops = []; S.lines = []; S.recap = null; S.recapFor = null;
 }
 
 async function openDesk() {
   S.sync?.stop();
   const live = S.session && S.session.state === "live";
   const sid = live ? S.session.session_id : S.past?.session_id || null;   // a lecture that ended: its After class view
-  const main = h(`<div class="deskwrap"><header class="deskbar"></header>
+  const main = r3 ? r3.deskMain() : h(`<div class="deskwrap"><header class="deskbar"></header>
     <div class="surface" aria-label="The class board: pan and zoom, everyone sees the same board"></div>
     <section class="shelf" aria-label="Live drops"></section></div>`);
-  shell(S.cls.name, courseSide(), main);
+  if (r3) r3.shell(main); else shell(S.cls.name, courseSide(), main);
+  smart?.prepare(S.cls.class_id);
   const surf = $(".surface", main);
   S.cv = createCanvas(surf, { render: renderObj, onChange: canvasChanged, onSelect: () => {}, onAsk: () => toast("Ask Stash comes with the Mac app"), me: S.me.name,
-    history: { undo: () => S.bs?.undo(), redo: () => S.bs?.redo() } });
+    history: { undo: () => S.bs?.undo(), redo: () => S.bs?.redo() }, ...(r3 ? { bounds: () => r3.bounds(), onPinchOut: () => r3.setZoom(1) } : {}) });
   S.sync = new DeskSync({ call: S.be.call, channel: S.ch, classId: S.cls.class_id, sessionId: sid,
-    // a big room spreads its pulls over up to 1.5 s, so one change isn't 300 pulls in the same millisecond
-    spread: () => (S.here.length > 10 ? Math.random() * Math.min(1500, S.here.length * 5) : 0),
+    // a big room spreads its pulls over the server's notice gap, so one change isn't 300 pulls in the same millisecond
+    spread: () => pullSpread(S.room?.big ? S.room.people : S.here.length, S.room?.info?.gap_ms),
     onLoad: (v) => loadView(v), onChanges: (c) => changes(c),
     onSession: () => refreshSession() });
-  await S.sync.start();
+  if (!S.room) return;   // the class was left while this desk was being built
+  const sync = S.sync;
+  S.room.attach(sync, sid);   // big room: the heartbeat ("N here", the trailing change, polling while the channel is down)
+  await sync.start();
+  if (S.sync !== sync) return;   // left (or another lecture opened) while it loaded
   wireDesk(main);
+  if (r3) { r3.wire(main.parentElement); r3.loadSessions(); }
   renderBar(); renderShelf(); lectures();
 }
 // the course's lectures (sidebar): the live one, then past ones → their After class view
@@ -172,6 +213,7 @@ async function lectures() {
   const el = $("#lectures"); if (!el) return;
   const r = await S.be.call("ch_live_sessions", { p_class: S.cls.class_id, p_limit: 20 }).catch(() => ({ sessions: [] }));
   const cur = S.sync?.sessionId;
+  if (!r.sessions.length) return el.replaceChildren(h(`<p class="lessons-empty">No lectures yet. Press <b>Start lecture</b> at the top when class begins: each lecture keeps its drops, transcript and recap here.</p>`));
   el.replaceChildren(...r.sessions.map((x) => { const b = h(`<button class="lesson ${x.session_id === cur ? "on" : ""}" ${x.session_id === cur ? 'aria-current="true"' : ""}><b>${esc(x.title || "Lecture")}</b>
     <small>${new Date(x.started_at).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} · ${x.drop_count} drops${x.segment_count ? ` · ${x.segment_count} lines` : ""}</small>
     <span class="state">${x.state === "live" ? '<span class="live-dot"></span><span class="live-word">Live</span>' : x.has_recap ? "Recap" : "Ended"}</span></button>`);
@@ -180,32 +222,35 @@ async function lectures() {
 }
 async function refreshSession() {
   const { live } = await S.be.call("ch_live_now"); const s = live.find((l) => l.class_id === S.cls.class_id)?.session || null;
-  if ((s?.session_id || null) !== (S.sync?.sessionId || null)) { S.session = s; toast(s ? `${s.started_by?.name || "Someone"} started a lecture` : "The lecture ended"); await openDesk(); }
+  if ((s?.session_id || null) !== (S.sync?.sessionId || null)) { S.session = s; if (s) toast(`${s.started_by?.name || "Someone"} started a lecture`); else lectureEnded(); await openDesk(); }
 }
 
 function loadView(v) {
+  if (!S.cv) return;   // the desk was left before its first load arrived
   S.session = v.session || S.session; S.drops = [...v.drops.values()]; S.lines = [...v.segments.values()];
   S.bs = new BoardSync({ call: S.be.call, boardId: v.boardId, hint: (t) => S.cv.hint(t), busy: (id) => (S.cv.C.drag?.moving && S.cv.C.sel.has(id)) || S.cv.C.editing?.id === id,
     onApply: (c) => applyBoard(c) });
   const board = S.bs.load(v.board).map((o) => S.bs.local(o));
   S.cv.load([...board, ...mine()], null);
   const cam = loadLocal("cam") || { x: 72, y: 0, z: 1 }; Object.assign(S.cv.C.cam, cam); S.cv.applyCam();
+  if (r3) { r3.sheet(); if (!loadLocal("cam")) r3.home(0); }
   S.ready = true;
-  renderBar(); renderShelf(); renderTranscript();
+  renderBar(); renderShelf(); renderTranscript(); smart?.ready();
 }
 function changes(c) {
-  if (c.session) { const ended = S.session?.state === "live" && c.session.state === "ended"; S.session = c.session; renderBar(); if (ended) toast("The lecture ended"); }
+  if (c.session) { const ended = S.session?.state === "live" && c.session.state === "ended"; S.session = c.session; renderBar(); if (ended) lectureEnded(); }
   if (c.drops.length || c.segments.length) { clearTimeout(S.lecT); S.lecT = setTimeout(lectures, 1500); }
   if (c.drops.length) { S.drops = S.sync.drops(); S.pending = S.pending.filter((p) => !S.drops.some((d) => d.item.item_id === p.item_id)); renderShelf(); }
   if (c.segments.length) { S.lines = S.sync.transcript(); renderTranscript(); }
   if (c.board.length) S.bs.apply(c.board);
-  if (c.recap) { renderBar(); if (S.cv.get("w-recap")) recapWin(); }
+  if (c.recap) { renderBar(); if (S.cv.get("w-recap")) recapWin(); S.recapFor = null; renderTranscript(); }   // a new recap: its summary on top of the transcript
+  if (c.session || c.drops.length || c.segments.length) smart?.update();
 }
 function applyBoard({ upsert, remove }) {
   const C = S.cv.C;
   for (const id of remove) C.objs = C.objs.filter((o) => o.id !== id && !(o.type === "conn" && (o.from === id || o.to === id)));
   for (const o of upsert) { const i = C.objs.findIndex((x) => x.id === o.id); if (i >= 0) C.objs[i] = { ...C.objs[i], ...o }; else C.objs.push(o); }
-  S.cv.drawAll();
+  S.cv.drawAll(); r3?.sheet(); smart?.update();
   for (const o of upsert) if (o._lastBy === "person" && o._last && o._last !== S.me.name) flashPeer(o.id);
 }
 function flashPeer(id) { const el = S.cv.el(id); if (!el) return; el.classList.remove("remote"); void el.offsetWidth; el.classList.add("remote"); }
@@ -215,6 +260,7 @@ const LK = () => `classhub-desk-real:${S.cls.class_id}:${S.be.uid}`;
 const loadLocal = (k) => { try { return JSON.parse(localStorage.getItem(`${LK()}:${k}`) || "null"); } catch { return null; } };
 const saveLocal = (k, v) => { try { localStorage.setItem(`${LK()}:${k}`, JSON.stringify(v)); } catch {} };
 function mine() {
+  if (r3) return r3.mine(loadLocal);
   // first visit: the transcript at the right of your view, the board free in the middle (camera starts at 100%)
   const r = $(".surface")?.getBoundingClientRect() || { width: 1200, height: 700 };
   const wins = loadLocal("wins") || [{ id: "w-transcript", type: "win", win: "transcript", x: Math.max(420, Math.round(r.width - 420 - 96)), y: 16, w: 380, h: Math.max(280, Math.min(460, Math.round(r.height - 40))), z: 1 }];
@@ -222,10 +268,11 @@ function mine() {
 }
 let layoutT = 0;
 function canvasChanged(label) {
-  const C = S.cv.C;
+  const C = S.cv?.C; if (!C) return;   // a left desk's canvas finishing a camera move after you went back to Classes
   saveLocal("cam", C.cam);
   saveLocal("wins", C.objs.filter((o) => o.type === "win"));
-  saveLocal("private", C.objs.filter((o) => o.scope === "me" && o.type !== "win"));
+  saveLocal("private", C.objs.filter((o) => o.scope === "me" && o.type !== "win" && o.type !== "icon"));
+  if (r3) { saveLocal("icons", C.objs.filter((o) => o.type === "icon")); r3.sheet(); }
   if (label === "camera") return;
   clearTimeout(layoutT);
   layoutT = setTimeout(() => S.be.call("ch_desk_layout_save", { p_class: S.cls.class_id, p_mode: S.sync?.sessionId ? "live" : "desktop",
@@ -250,6 +297,7 @@ function renderPeople() {
 }
 function renderBar() {
   const bar = $(".deskbar"); if (!bar) return;
+  if (r3) { r3.bar(); renderFaces(); renderPeople(); return; }
   const s = S.sync?.view?.session || S.session, live = s && s.state === "live" && S.sync?.sessionId;
   const after = !live && S.sync?.sessionId && s;
   const L = s?.listening;
@@ -261,6 +309,7 @@ function renderBar() {
       : `<button class="pill done" data-act="listening">${icon("transcript", "s")}<b>No transcript yet</b></button>`) : ""}
     <span class="grow"></span>
     <span class="faces" id="faces" title="Here now"></span>
+    ${canSendWeekly(S.cls) ? `<button class="btn secondary" data-act="weekly" title="What the class missed, to paste into the course WhatsApp">${icon("chat", "s")}This week</button>` : ""}
     <button class="btn secondary" data-act="invite">${icon("people", "s")}Invite</button>
     ${live ? `<button class="btn secondary" data-act="end">End lecture</button>` : after ? `<button class="btn secondary" data-act="course">Course desk</button>` : `<button class="btn primary" data-act="start">Start lecture</button>`}
   </div>`));
@@ -268,15 +317,47 @@ function renderBar() {
 }
 function renderFaces() {
   const f = $("#faces"); if (!f) return;
+  if (S.room?.big) {
+    // big room: no Presence. The server counts who's here and names only owners/helpers (never someone you hid);
+    // click one to follow their pointer.
+    const hid = S.room.hidden, faces = (S.hereInfo?.faces || []).filter((p) => !hid.has(p.user_id));
+    const n = S.hereInfo?.here;
+    f.innerHTML = faces.slice(0, 4).map((p) => `<button class="av ${tintOf(p.user_id)[1]} ${S.following === p.user_id ? "following" : ""}" data-follow="${esc(p.user_id)}"
+      title="${esc(p.name)}${S.following === p.user_id ? " · following their pointer" : " · follow their pointer"}" aria-pressed="${S.following === p.user_id}">${esc(initial(p.name))}</button>`).join("") +
+      `<span class="more" data-here="${n ?? ""}">${n == null ? `${S.room.people} in class` : `${n} here`}</span>`;
+    $$("[data-follow]", f).forEach((b) => b.addEventListener("click", () => follow(S.following === b.dataset.follow ? null : b.dataset.follow, true)));
+    return renderPeople();
+  }
   const list = [{ u: S.be.uid, n: S.me.name }, ...S.here];
   f.innerHTML = list.slice(0, 5).map((p) => `<span class="av ${tintOf(p.u)[1]}" title="${esc(p.n)}">${esc(initial(p.n))}</span>`).join("") +
     `<span class="more" data-here="${list.length}">${list.length} here</span>`;
+  const side = $("#r3-here"); if (side) side.textContent = `${list.length} here`;
   renderPeople();
+}
+// Big room: follow an owner's/helper's pointer on their own sub-topic (only they send there, only while followed).
+async function follow(pid, ask = false) {
+  if (!S.room?.big || !S.sync?.sessionId) return;
+  S.followCh?.leave(); S.followCh = null;
+  if (ask) { const r = await S.be.call("ch_desk_follow", { p_session: S.sync.sessionId, p_person: pid }).catch(() => null); if (r?.status !== "ok") return toast("Couldn't follow"); }
+  S.following = pid || null;
+  if (S.following && S.room.topic && !S.room.hidden.has(S.following)) {
+    S.followCh = S.be.joinTopic(`${S.room.topic}:u:${S.following}`, { presence: false });
+    S.followCh.onBroadcast("cursor", (p) => p?.u === S.following && onCursor(p));
+  }
+  renderFaces();
+}
+// …and the other side: an owner/helper with followers sends their pointer there (rate set by how many are here).
+function presenter(r) {
+  const want = S.room?.big && !S.room.quiet && r.followers > 0 && S.room.topic;
+  if (!want) { S.presenterCh?.leave(); S.presenterCh = null; return; }
+  const topic = `${S.room.topic}:u:${S.be.uid}`;
+  if (S.presenterCh?.topic !== topic) { S.presenterCh?.leave(); S.presenterCh = S.be.joinTopic(topic, { presence: false }); }
 }
 
 // ── windows on the desk (yours) and board pins ──────────────────────────────────────────────────────────────
 function renderObj(o) {
   if (o.type === "win") return makeWin(o.win);
+  if (o.type === "icon" && r3) return r3.iconEl(o);
   if (o.type === "pin") return pinEl(o);
   return h(`<div></div>`);
 }
@@ -284,6 +365,7 @@ async function recapWin() {
   if (!S.sync?.sessionId) return;
   const r = await S.be.call("ch_live_recap", { p_session: S.sync.sessionId }).catch(() => null);
   S.recap = r?.recap?.recap || null;
+  renderTranscript();   // its summary on top of the transcript too
   if (!S.cv.get("w-recap")) S.cv.add({ id: "w-recap", type: "win", win: "recap", x: 24, y: 16, w: 380, h: 420, z: 9 }, false);
   else S.cv.draw(S.cv.get("w-recap"));
   renderRecap();
@@ -294,24 +376,25 @@ function renderRecap(body = $('[data-win="recap"] .win-body')) {
   body.replaceChildren(h(r ? `<div class="recap"><h4 dir="auto">${esc(r.headline || "")}</h4><p class="lead" dir="auto">${esc(r.summary || "")}</p>
     ${(r.chapters || []).map((c) => `<div class="point"><span dir="auto">${esc(c.title)}</span><button class="stamp" data-at="${c.t_ms | 0}">${icon("play", "xs")}${stamp(c.t_ms)}</button></div>`).join("")}
     <div class="made">Made from the transcript${r.made_by === "extractive" ? " (no AI)" : ""}</div></div>`
-    : `<div class="recap"><p class="lead">No recap yet. A classmate's Stash on the Mac makes it after the lecture, from the transcript; everyone then sees the same one.</p></div>`));
+    : `<div class="recap"><p class="lead">No recap yet.</p><p class="sec">It's made after the lecture from the transcript, by the Mac that transcribed it, and everyone sees the same one. To get one: start transcribing in Stash on your Mac during the lecture.</p></div>`));
   for (const b of body.querySelectorAll(".stamp")) b.addEventListener("click", () => jumpTo(+b.dataset.at));
 }
 function jumpTo(ms) {
   if (!S.cv.get("w-transcript")) S.cv.add({ id: "w-transcript", type: "win", win: "transcript", x: 440, y: 16, w: 380, h: 420, z: 10 }, false);
   const tx = $('[data-win="transcript"] .tx'); if (!tx) return;
-  const lines = [...tx.querySelectorAll(".line")]; let best = null;
+  const lines = [...tx.querySelectorAll(".tv-p")]; let best = null;
   for (const l of lines) if (+l.dataset.at <= ms + 500) best = l;
-  lines.forEach((l) => l.classList.toggle("hit", l === best));
+  lines.forEach((l) => l.classList.toggle("chosen", l === best));
   if (best) tx.scrollTo({ top: best.offsetTop - 40, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
 function makeWin(id) {
-  const title = { transcript: "Transcript", info: "Course info", recap: "Lecture recap" }[id] || id;
+  const title = { transcript: "Transcript", info: "Course info", recap: "Lecture recap", people: "People", requests: "Requests" }[id] || id;
   const el = h(`<section class="win" data-win="${id}" aria-label="${esc(title)}"><div class="win-bar">${icon(id === "transcript" ? "transcript" : "info", "s")}<span class="t">${esc(title)}</span>
-    <span class="scope">${icon("people", "xs")}Class</span><span class="sp"></span><button class="iconbtn x" aria-label="Close">${icon("close", "s")}</button></div><div class="win-body"></div></section>`);
+    <span class="scope">${icon("people", "xs")}Class</span><span class="sp"></span><button class="iconbtn x" aria-label="Close this window" title="Close this window">${icon("close", "s")}</button></div><div class="win-body"></div></section>`);
   $(".x", el).addEventListener("click", (e) => { e.stopPropagation(); const b = S.cv.begin(); S.cv.remove("w-" + id); S.cv.commit(b, "Close window"); });
   if (id === "transcript") requestAnimationFrame(() => renderTranscript($(".win-body", el)));
   if (id === "recap") requestAnimationFrame(() => renderRecap($(".win-body", el)));
+  if (r3) requestAnimationFrame(() => r3.fillWin(id, $(".win-body", el)));
   return el;
 }
 function pinEl(o) {
@@ -340,20 +423,37 @@ async function fillImages(root) {
 // ── transcript (text from a classmate's Mac) ─────────────────────────────────────────────────────────────────
 function renderTranscript(body = $('[data-win="transcript"] .win-body')) {
   if (!body) return;
-  const live = S.session?.state === "live";
-  const lines = [...S.lines].sort((a, b) => a.t_ms - b.t_ms);
-  const L = S.session?.listening;
-  body.replaceChildren(h(`<div style="display:flex;flex-direction:column;height:100%">
-    <div class="tx-head">${L?.on ? `<span class="rec"></span>Live from ${esc(L.by?.name || "a classmate")}'s Mac · text only` : lines.length ? `${icon("check", "xs")}${lines.length} lines` : "No transcript yet"}</div>
-    <div class="tx" role="log" aria-live="polite">${lines.length ? "" : `<p class="empty">${S.sync?.sessionId ? "When someone in the class transcribes this lecture on their Mac, the words appear here. The sound never leaves their Mac." : "Start a lecture to see its transcript here."}</p>`}</div></div>`));
-  const tx = $(".tx", body);
-  for (const [i, l] of lines.entries()) tx.append(h(`<div class="line ${live && i === lines.length - 1 ? "now" : ""}" data-at="${l.t_ms}"><time>${stamp(l.t_ms)}</time><div><p dir="auto">${esc(l.text)}</p></div></div>`));
-  requestAnimationFrame(() => { tx.scrollTop = tx.scrollHeight; });
+  const live = S.session?.state === "live", L = S.session?.listening, n = S.lines.length;
+  // the recap's chapters become headings in the transcript (fetched once per lecture, when it has one)
+  if (S.sync?.view?.hasRecap && S.sync.sessionId && S.recapFor !== S.sync.sessionId) { const sid = S.recapFor = S.sync.sessionId;
+    S.be.call("ch_live_recap", { p_session: sid }).then((r) => { if (S.sync?.sessionId === sid) { S.recap = r?.recap?.recap || null; renderTranscript(); } }, () => {}); }
+  const mins = n ? Math.max(1, Math.round((Math.max(...S.lines.map((l) => l.end_ms ?? l.t_ms)) - Math.min(...S.lines.map((l) => l.t_ms))) / 60e3)) : 0;
+  renderTranscriptView(body, {
+    lines: S.lines, live: live && !!L?.on, chapters: S.recap?.chapters, recap: S.recap, drops: S.drops, stamp, icon, pic, toast,
+    header: L?.on ? `<span class="rec"></span>Live from ${esc(L.by?.name || "a classmate")}'s Mac · text only` : n ? `${icon("check", "xs")}${mins} min transcript` : "No transcript yet",
+    empty: S.sync?.sessionId ? "No one is transcribing yet. To start: open this class in Stash on your Mac and press Start transcribing. The sound never leaves that Mac; only the words come here, for everyone." : "Start a lecture to see its transcript here.",
+    // a paragraph chosen: the drops shared at that moment light up on the shelf
+    onMoment: (from, to) => {
+      for (const c of $$("[data-drop]:not(.tv-drop)")) { const d = S.drops.find((x) => String(x.drop_id) === c.dataset.drop);
+        c.classList.toggle("tv-lit", from != null && !!d && d.t_ms >= from - 2000 && d.t_ms <= to + 2000); }
+      $(".tv-lit")?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    },
+    onDrop: (id) => { const c = $(`[data-drop="${CSS.escape(id)}"]:not(.tv-drop)`); if (!c) return;
+      c.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" }); c.classList.add("tv-lit"); setTimeout(() => c.classList.remove("tv-lit"), 1600); },
+    quote: (text, at) => {
+      const r = ($(".surface") || document.body).getBoundingClientRect(), p = S.cv.toWorld(r.left + r.width / 2, r.top + r.height / 2);
+      S.cv.add({ id: crypto.randomUUID(), type: "sticky", x: Math.round(p.x - 110), y: Math.round(p.y - 80), w: 220, h: 160,
+        text: `“${text.length > 280 ? text.slice(0, 279) + "…" : text}” · ${stamp(at)}`, fill: "sky", scope: "class", by: S.me.name }, "Quote on the whiteboard");
+      toast("Quoted on the whiteboard");
+    },
+    ask: () => toast("Asking Stash works in Stash on the Mac for now: it answers on your own computer."),
+  });
 }
 
 // ── Live drops: the lecture's clock, newest at the right ─────────────────────────────────────────────────────
 function renderShelf() {
   const shelf = $(".shelf"); if (!shelf) return;
+  if (r3) return r3.shelf();
   const live = S.session?.state === "live" && S.sync?.sessionId;
   const list = [...S.drops].sort((a, b) => a.t_ms - b.t_ms);
   const keep = $(".strip", shelf)?.scrollLeft;
@@ -418,6 +518,7 @@ async function dropImage(file) {
     toast(`Shared with ${S.cls.name}`, async () => { await S.be.call("ch_delete_item", { p_item: pend.item_id }); S.sync.pull(); });
   } catch (e) {
     S.pending = S.pending.filter((p) => p !== pend); renderShelf();
+    if (e.code === "ended") return lectureEnded(true);
     toast({ too_big: "That picture is too big", bad_type: "That isn't a picture we can share", slow_down: "Slow down a little", ended: "The lecture has ended", quota: "The class is out of space" }[e.code] || "Couldn't share that picture");
   }
 }
@@ -427,6 +528,7 @@ async function dropText(text) {
   const r = await S.be.call("ch_live_drop", { p_session: S.sync.sessionId, p_scope: "class", p_client_id: uuid(), p_kind: isUrl ? "link" : "note",
     ...noteParts(text), p_source: "web" }).catch(() => ({ status: "error" }));
   if (r.status === "ok") toast(`Shared with ${S.cls.name}`, async () => { await S.be.call("ch_delete_item", { p_item: r.drop.item.item_id }); S.sync.pull(); });
+  else if (r.status === "ended") lectureEnded(true);
   else toast("Couldn't share that");
 }
 document.addEventListener("paste", (e) => {
@@ -442,7 +544,9 @@ function onCursor(p) {
   if (!S.cv || !p?.u || p.u === S.be.uid) return;
   let peer = S.peers.get(p.u);
   if (p.gone) { peer?.hide(); unpreview(p.u); return; }
-  if (!peer) { peer = S.cv.peer(p.u, String(p.n || "Classmate").slice(0, 30), ["coral", "sky", "butter"].includes(p.t) ? p.t : "sky"); S.peers.set(p.u, peer); peer.at(p.x, p.y); }
+  // the name comes from the class list, never the packet; unknown people and people you hid are not drawn
+  const name = cursorName(p, { me: S.be.uid, members: S.cls?.members, hidden: S.room?.hidden }); if (!name) return;
+  if (!peer) { peer = S.cv.peer(p.u, name, ["coral", "sky", "butter"].includes(p.t) ? p.t : "sky"); S.peers.set(p.u, peer); peer.at(p.x, p.y); }
   else peer.to(p.x, p.y);
   peer.hold(p.hold ? S.bs?.localOf(p.hold) : null);
   clearTimeout(peer.quiet); peer.quiet = setTimeout(() => { peer.hide(); unpreview(p.u); }, 4000);
@@ -463,7 +567,7 @@ function unpreview(u) {
   return back;
 }
 function onDrag(p) {
-  if (!S.cv || !p?.u || p.u === S.be.uid || !Array.isArray(p.objs)) return;
+  if (!S.cv || !p?.u || p.u === S.be.uid || !Array.isArray(p.objs) || !cursorName(p, { me: S.be.uid, members: S.cls?.members, hidden: S.room?.hidden })) return;
   for (const g of p.objs.slice(0, 50)) {
     const id = S.bs?.localOf(g.id); const o = id && S.cv.get(id); if (!o || S.cv.C.sel.has(id)) continue;
     const f = { x: g.x | 0, y: g.y | 0 }; S.cv.move(id, f, false);
@@ -472,13 +576,16 @@ function onDrag(p) {
   }
 }
 function wireCursors(surf) {
-  // cursorRate is 0 in a big room (CURSOR_MAX_PEOPLE): then nothing is sent at all
-  const on = () => cursorRate(1 + S.here.length) > 0;
-  const rate = () => 1000 / (cursorRate(1 + S.here.length) || 1);
-  let sendCursor = throttle((x) => on() && S.ch?.send("cursor", x), rate()), sendDrag = throttle((x) => on() && S.ch?.send("drag", x), Math.max(66, rate()));
+  // small room: cursorRate (0 above 20 here). Big room: only an owner/helper someone follows, on their sub-topic.
+  // While you hide anyone, nothing is sent (DeskRoom.quiet).
+  const big = () => !!S.room?.big;
+  const on = () => !S.room?.quiet && (big() ? !!S.presenterCh : cursorRate(1 + S.here.length) > 0);
+  const rate = () => 1000 / ((big() ? followRate(S.hereInfo?.here || S.room.people) : cursorRate(1 + S.here.length)) || 1);
+  const out = (ev, x) => on() && (big() ? (ev === "cursor" && S.presenterCh?.send(ev, x)) : S.ch?.send(ev, x));
+  let sendCursor = throttle((x) => out("cursor", x), rate()), sendDrag = throttle((x) => out("drag", x), Math.max(66, rate()));
   clearInterval(S.cursorTimer);   // openDesk runs again for every lecture switch: keep one timer, not one per visit
-  S.cursorTimer = setInterval(() => { sendCursor.cancel(); sendDrag.cancel(); sendCursor = throttle((x) => on() && S.ch?.send("cursor", x), rate());
-    sendDrag = throttle((x) => on() && S.ch?.send("drag", x), Math.max(66, rate())); }, 5000);
+  S.cursorTimer = setInterval(() => { sendCursor.cancel(); sendDrag.cancel(); sendCursor = throttle((x) => out("cursor", x), rate());
+    sendDrag = throttle((x) => out("drag", x), Math.max(66, rate())); }, 5000);
   let last = { x: -1e9, y: -1e9 };
   surf.addEventListener("pointermove", (e) => {
     if (!S.cv || document.visibilityState === "hidden") return;
@@ -490,7 +597,7 @@ function wireCursors(surf) {
     }
     if (held.length) sendDrag({ u: S.be.uid, objs: held.slice(0, 50).map((o) => ({ id: S.bs.idOf(o.id), x: o.x, y: o.y })) });
   });
-  surf.addEventListener("pointerleave", () => on() && S.ch?.send("cursor", { u: S.be.uid, gone: true }));
+  surf.addEventListener("pointerleave", () => out("cursor", { u: S.be.uid, gone: true }));
 }
 
 // ── wiring ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -500,16 +607,12 @@ function wireDesk(main) {
     const a = e.target.closest("[data-act]")?.dataset.act; if (!a) return;
     if (a === "classes") { e.preventDefault(); location.hash = ""; return route(); }
     if (a === "invite") return inviteSheet();
+    if (a === "weekly") return weeklySheet({ S, h, esc, toast });
     if (a === "course") { S.past = null; return openDesk(); }
     if (a === "recap") return recapWin();
     if (a === "note") { const t = prompt("A note for the class"); if (t?.trim()) dropText(t); }
     if (a === "listening") return listeningPop(e.target.closest("[data-act]"));
-    if (a === "start") {
-      const title = prompt("Lecture title", `Lecture ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" })}`); if (title == null) return;
-      const r = await S.be.call("ch_live_start", { p_class: S.cls.class_id, p_title: title || null });
-      if (r.session) { S.session = r.session; await S.be.call("ch_live_join", { p_session: r.session.session_id }).catch(() => {}); await openDesk(); }
-      else toast(r.status === "not_allowed" ? "You can't start a lecture in this class" : "Couldn't start");
-    }
+    if (a === "start") return startLecture();
     if (a === "end") { if (!confirm("End the lecture for everyone?")) return;
       const r = await S.be.call("ch_live_end", { p_session: S.sync.sessionId }).catch(() => ({ status: "error" }));
       if (r.status === "ok") { S.session = null; await openDesk(); } else toast(r.status === "not_allowed" ? "Only who started it (or the class owner) can end it now" : "Couldn't end it"); }
@@ -528,7 +631,7 @@ function listeningPop(btn) {
   const r = btn.getBoundingClientRect(), L = S.session?.listening;
   const p = h(`<div class="pop open" role="dialog" style="left:${r.left}px;top:${r.bottom + 8}px">
     ${L?.on ? `<h4><span class="live-dot" style="margin:0"></span>Transcribing this lecture</h4><p>${esc(L.by?.name)} is transcribing on their Mac. The sound stays on that Mac; only the words come to this desk.</p>`
-      : `<h4>${icon("transcript", "s")}No transcript yet</h4><p>Anyone in the class can transcribe a lecture from Stash on their Mac. The first time, they confirm the lecturer is OK with it. Everyone sees who is transcribing.</p>`}
+      : `<h4>${icon("transcript", "s")}No transcript yet</h4><p>Start transcribing in Stash on your Mac: open this class there and press Start transcribing. Anyone in the class can, after confirming once, and everyone sees who is transcribing.</p>`}
     <div class="rowx">${icon("mic", "s")}<span>This browser never listens.</span></div></div>`);
   document.body.append(p);
   setTimeout(() => document.addEventListener("pointerdown", () => p.remove(), { once: true }), 0);
@@ -546,11 +649,25 @@ async function inviteSheet() {
   $('[data-x="copy"]', sc).addEventListener("click", async () => { try { await navigator.clipboard.writeText(link); toast("Link copied"); } catch { toast("Select the link and copy it"); } sc.remove(); });
 }
 
+async function startLecture() {
+  const title = prompt("Lecture title", `Lecture ${new Date().toLocaleDateString(undefined, { day: "numeric", month: "short" })}`); if (title == null) return;
+  const r = await S.be.call("ch_live_start", { p_class: S.cls.class_id, p_title: title || null });
+  if (r.session) { S.past = null; S.session = r.session; await S.be.call("ch_live_join", { p_session: r.session.session_id }).catch(() => {}); await openDesk(); }
+  else toast(r.status === "not_allowed" ? "You can't start a lecture in this class" : "Couldn't start");
+}
+// The lecture is over (someone clicked End, or it was quiet for 3 hours and ended by itself on the server).
+// fromWrite: a drop just answered "ended" — switch this desk to the after-class view too.
+function lectureEnded(fromWrite = false) {
+  toast("This lecture ended — Start a new one", null, { label: "Start", run: startLecture });
+  if (fromWrite) refreshSession().catch(() => {});
+}
+
 let toastEl = null, toastTimer = 0;
-function toast(text, undo) {
+function toast(text, undo, action) {
   toastEl?.remove(); clearTimeout(toastTimer);
-  toastEl = h(`<div class="toast" role="status"><span>${esc(text)}</span>${undo ? `<button>${icon("undo", "s")} Undo</button>` : ""}</div>`);
+  toastEl = h(`<div class="toast" role="status"><span>${esc(text)}</span>${undo ? `<button>${icon("undo", "s")} Undo</button>` : action ? `<button data-toast="act">${esc(action.label)}</button>` : ""}</div>`);
   if (undo) $("button", toastEl).addEventListener("click", () => { undo(); toastEl.remove(); });
+  if (action) $("button", toastEl).addEventListener("click", () => { toastEl.remove(); action.run(); });
   document.body.append(toastEl); requestAnimationFrame(() => toastEl.classList.add("open"));
   toastTimer = setTimeout(() => toastEl?.classList.remove("open"), 5000);
 }

@@ -4,9 +4,9 @@
    corners 6·8·12·16·24, springs that settle once, nothing moving at rest. */
 
 :root {
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, "Segoe UI", Roboto, sans-serif;
-  --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter Display", Inter, system-ui, sans-serif;
-  --serif: ui-serif, "New York", "Iowan Old Style", Charter, "Bitstream Charter", Georgia, serif;
+  --font: "Stash Hebrew", -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, "Segoe UI", Roboto, sans-serif;
+  --display: "Stash Hebrew", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter Display", Inter, system-ui, sans-serif;
+  --serif: "Stash Hebrew", ui-serif, "New York", "Iowan Old Style", Charter, "Bitstream Charter", Georgia, serif;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
 
   --s-hair: 2px; --s-xs: 4px; --s-s: 8px; --s-m: 12px; --s-l: 16px; --s-xl: 24px; --s-xxl: 32px; --s-xxxl: 48px;
@@ -194,7 +194,15 @@ svg { display: block; }
 /* windows on the desk: white sheets that float (lift), no border + shadow pair */
 .win { container-type: inline-size; position: absolute; background: var(--surface); border-radius: var(--r-m); box-shadow: var(--lift); display: flex; flex-direction: column; overflow: hidden;
   transition: box-shadow var(--snap), opacity var(--enter), transform var(--enter); }
-.win.lifting, .bobj.lifting { box-shadow: var(--grab); transition: box-shadow var(--snap); }
+/* lift: the shadow deepens as you pick something up (the base rules keep their own transitions; overriding them broke sync tests) */
+.win.lifting, .bobj.lifting { box-shadow: var(--grab); transition: box-shadow var(--snap); will-change: translate; }
+.b-sticky.lifting, .b-shape.lifting, .b-pin.lifting { scale: 1.015; }
+.win.resizing, .bobj.resizing { box-shadow: var(--grab); }
+.surface.resizing * { cursor: inherit; }
+.sizetag { position: absolute; left: 0; top: 0; height: 20px; padding: 0 7px; border-radius: 6px; background: var(--focus); color: var(--white);
+  font: 600 11px/20px var(--font); white-space: nowrap; pointer-events: none; opacity: 0; }
+.sizetag.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .b-sticky.lifting, .b-shape.lifting, .b-pin.lifting { scale: none; } }
 .glide { transition: left var(--move), top var(--move), width var(--move), height var(--move), box-shadow var(--snap) !important; }
 .win.grab { box-shadow: var(--grab); transition: none; }
 .win.sel { box-shadow: var(--lift), 0 0 0 2px var(--focus); }
@@ -614,3 +622,6 @@ body.clean .guide { display: none; }
 .kcols p { display: flex; justify-content: space-between; gap: var(--s-m); margin: 0; padding: 4px 0; border-top: 1px solid var(--hairline); font-size: 12px; color: var(--ink); }
 .kcols kbd { font: 500 11px/16px var(--font); color: var(--ink-2); }
 .frame-title .mine-q { pointer-events: auto; }
+/* big room (REALTIME-ARCHITECTURE §11): owners/helpers here are buttons — click to follow their pointer */
+.faces button.av { border: 0; padding: 0; cursor: pointer; }
+.faces button.av.following { box-shadow: 0 0 0 2px var(--ink); }

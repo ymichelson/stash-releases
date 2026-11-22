@@ -7,15 +7,12 @@
 <title>Classroom poster · Stash</title>
 <link rel="stylesheet" href="../tokens.css"><!-- colours; data-theme="light": a poster is always light paper -->
 <style>
-/* Hebrew letters: SF Hebrew on Apple devices (the system font comes first), Heebo everywhere else (Android, Windows).
-   Self-hosted (the CSP allows only this site); Hebrew range only, so Latin stays SF Pro / the system font. vendor/README.md */
-@font-face { font-family:"Stash Hebrew"; src:url("../vendor/fonts/heebo-hebrew-wght-5.3.0.woff2") format("woff2"); font-weight:100 900; font-display:swap;
-  unicode-range:U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F; }
+/* Hebrew letters: Rubik (from hub/tokens.css), first in the font stacks so every device draws it. */
 /* An A4 poster for the classroom wall: the round-7 A4 plate, the course name in its free top quarter,
    a real QR + the code inside its card (safe rect x 440–2040, y 1040–2590 of 2480 × 3508). Always light paper. */
 @page { size: A4; margin: 0; }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: color-mix(in srgb, var(--paper) 85%, var(--ink)); font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Stash Hebrew", system-ui, "Segoe UI", Roboto, sans-serif; color: var(--ink); }
+html, body { margin: 0; background: color-mix(in srgb, var(--paper) 85%, var(--ink)); font-family: "Stash Hebrew", -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, "Segoe UI", Roboto, sans-serif; color: var(--ink); }
 .bar { position: sticky; top: 0; display: flex; justify-content: center; gap: 10px; padding: 14px; }
 .bar button, .bar a { height: 36px; padding: 0 16px; border: 0; border-radius: 9px; font: 500 14px/36px inherit; font-family: inherit; text-decoration: none; cursor: pointer; }
 .bar .primary { background: var(--primary); color: var(--on-primary); }

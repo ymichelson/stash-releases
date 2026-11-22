@@ -3,10 +3,12 @@
 //              (notices from the database, cursors as broadcast, who's here as presence), files in Storage.
 //   mock     — the demo server in this browser (mock-server.js); tabs share it through localStorage and talk through
 //              BroadcastChannel, so two tabs behave like two classmates. No network at all.
-// Interface: { kind, uid, call(name, args), joinClass(classId) → Channel, upload(path, blob, type), fileUrl(path) }
+// Interface: { kind, uid (person id), call(name, args), joinTopic(topic, { presence }) → Channel, joinClass(classId),
+//              upload(path, blob, type), fileUrl(path) }
 // Channel:   { onNotice(fn), onStatus(fn), onBroadcast(event, fn), onPresence(fn), send(event, payload), track(meta), leave() }
 
 import { mockServer, emptyState } from "./mock-server.js";
+import { macAuth } from "./mac-bridge.js";   // inside the Mac app: the Mac's own sign-in (J20)
 
 export async function createBackend(cfg) {
   return cfg.backend === "mock" ? mockBackend(cfg) : supabaseBackend(cfg);
@@ -22,15 +24,17 @@ class Hub {   // tiny event helper shared by both channels
 async function supabaseBackend({ url, key, storageKey = "classhub-desk-auth" }) {
   // The same pinned supabase-js the phone hub ships (site/hub/vendor); on the published site /desk/ sits beside /hub/.
   const lib = globalThis.supabase?.createClient ? globalThis.supabase : await import("../../hub/vendor/supabase-js-2.45.4.min.js");
-  const sb = lib.createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, storageKey }, realtime: { params: { eventsPerSecond: 20 } } });
-  let { data: { session } } = await sb.auth.getSession();
+  const mac = macAuth();   // null in a browser
+  const sb = lib.createClient(url, key, mac ? { accessToken: mac.accessToken, realtime: { params: { eventsPerSecond: 20 } } }
+    : { auth: { persistSession: true, autoRefreshToken: true, storageKey }, realtime: { params: { eventsPerSecond: 20 } } });
+  let session = mac ? await mac.session() : (await sb.auth.getSession()).data.session;
   if (!session) {
     const r = await sb.auth.signInAnonymously();
     if (r.error) throw Object.assign(new Error(r.error.message), { status: r.error.status });
     session = r.data.session;
   }
   await sb.realtime.setAuth(session.access_token);
-  sb.auth.onAuthStateChange((_e, s) => { if (s?.access_token) sb.realtime.setAuth(s.access_token); });
+  if (mac) mac.attach(sb); else sb.auth.onAuthStateChange((_e, s) => { if (s?.access_token) sb.realtime.setAuth(s.access_token); });
   const call = async (name, args = {}) => {
     const r = await sb.rpc(name, args);
     if (r.error) {
@@ -40,27 +44,41 @@ async function supabaseBackend({ url, key, storageKey = "classhub-desk-auth" }) 
     }
     return r.data;
   };
-  await call("ch_me", { p_platform: "web" });
+  // "me" everywhere on the desk is the PERSON id (ch_me), as in every ch_* answer (members, hides) — not the login id
+  const me = await call("ch_me", { p_platform: "web" });
   const signed = new Map();
+  const joinTopic = (topic, { presence = true, key } = {}) => {
+    const hub = new Hub();
+    const config = { private: true, broadcast: { self: false, ack: false } };
+    if (presence) config.presence = { key: key || me.user_id };   // big rooms: no Presence at all (REALTIME-ARCHITECTURE §11)
+    // The realtime client hands back an existing channel with the same name, and leaving one finishes later. So a quick
+    // second join of the same topic (a reconnect, a reopened desk) used to get the channel that was closing: it never
+    // subscribed and that desk got no notices (found 22 Nov under CPU throttling). Wait for the old one to go first.
+    const prev = sb.getChannels?.().find((c) => c.subTopic === topic || c.topic === `realtime:${topic}`);
+    let ch = null, meta = null, left = false;
+    const ready = (async () => {
+      // …but never for long: removing a channel that is already closing can wait on an answer that doesn't come
+      if (prev) await Promise.race([sb.removeChannel(prev).catch(() => {}), new Promise((ok) => setTimeout(ok, 600))]);
+      if (left) return;
+      ch = sb.channel(topic, { config });
+      ch.on("broadcast", { event: "live" }, (m) => hub.emit("notice", m.payload));
+      for (const ev of ["cursor", "drag", "rekey"]) ch.on("broadcast", { event: ev }, (m) => hub.emit("b:" + ev, m.payload));
+      if (presence) ch.on("presence", { event: "sync" }, () => hub.emit("presence", flatten(ch.presenceState())));
+      ch.subscribe((status) => { hub.emit("status", status); if (status === "SUBSCRIBED" && meta && presence) ch.track(meta); });
+    })();
+    const later = (f) => (ch ? f(ch) : ready.then(() => ch && f(ch)));
+    return {
+      topic,
+      onNotice: (fn) => hub.on("notice", fn), onStatus: (fn) => hub.on("status", fn), onPresence: (fn) => hub.on("presence", fn),
+      onBroadcast: (event, fn) => hub.on("b:" + event, fn),
+      send: (event, payload) => later((c) => c.send({ type: "broadcast", event, payload })),
+      track: (m) => { meta = m; return presence ? later((c) => c.track(m)) : null; },
+      leave: () => { left = true; return later((c) => sb.removeChannel(c)); },
+    };
+  };
   return {
-    kind: "supabase", uid: session.user.id, sb, call,
-    joinClass(classId, { presenceKey } = {}) {
-      const hub = new Hub();
-      const ch = sb.channel(`space:${classId}`, { config: { private: true, broadcast: { self: false, ack: false }, presence: { key: presenceKey || session.user.id } } });
-      ch.on("broadcast", { event: "live" }, (m) => hub.emit("notice", m.payload))
-        .on("broadcast", { event: "cursor" }, (m) => hub.emit("b:cursor", m.payload))
-        .on("broadcast", { event: "drag" }, (m) => hub.emit("b:drag", m.payload))
-        .on("presence", { event: "sync" }, () => hub.emit("presence", flatten(ch.presenceState())));
-      let meta = null;
-      ch.subscribe((status) => { hub.emit("status", status); if (status === "SUBSCRIBED" && meta) ch.track(meta); });
-      return {
-        onNotice: (fn) => hub.on("notice", fn), onStatus: (fn) => hub.on("status", fn), onPresence: (fn) => hub.on("presence", fn),
-        onBroadcast: (event, fn) => hub.on("b:" + event, fn),
-        send: (event, payload) => ch.send({ type: "broadcast", event, payload }),
-        track: (m) => { meta = m; return ch.track(m); },
-        leave: () => sb.removeChannel(ch),
-      };
-    },
+    kind: "supabase", uid: me.user_id, authUid: session.user.id, sb, call, joinTopic,
+    joinClass: (classId, { presenceKey } = {}) => joinTopic(`space:${classId}`, { key: presenceKey }),
     async upload(path, blob, type) {
       const r = await sb.storage.from("spaces").upload(path, blob, { contentType: type, upsert: false });
       if (r.error) throw Object.assign(new Error(r.error.message), { status: r.error.statusCode });
@@ -93,8 +111,11 @@ function mockBackend({ storagePrefix = "classhub-mock-v1" }) {
   const call = async (name, args = {}) => { await new Promise((r) => setTimeout(r, 30)); return server.call(uid, name, args); };
   return {
     kind: "mock", uid, call,
-    joinClass(classId) {
-      const hub = new Hub(), topic = `space:${classId}`, peers = new Map();
+    /** The demo only: act as another (made-up) classmate in this browser's demo server — the smart board's sample lecture. */
+    callAs: async (who, name, args = {}) => server.call(who, name, args),
+    joinClass(classId) { return this.joinTopic(`space:${classId}`); },
+    joinTopic(topic) {
+      const hub = new Hub(), peers = new Map();
       let meta = null, beat = null;
       const off = local.on(topic, (m) => {
         if (m.event === "live") return hub.emit("notice", m.payload);

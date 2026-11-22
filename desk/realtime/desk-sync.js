@@ -17,20 +17,42 @@ export class DeskSync {
    *   Realtime can't tell them from the database's — so a flood must not turn into a pull storm; THREAT-MODEL T4 #3).
    * spread(): extra random wait (ms) before a notice-driven pull, so a lecture hall doesn't pull in the same instant.
    */
-  constructor({ call, channel, classId, sessionId = null, pollMs = 20000, minGapMs = 250, spread = () => 0,
-                onLoad = () => {}, onChanges = () => {}, onSession = () => {}, now = () => Date.now() }) {
-    Object.assign(this, { call, channel, classId, sessionId, pollMs, minGapMs, spread, onLoad, onChanges, onSession, now });
+  constructor({ call, channel, classId, sessionId = null, pollMs = 20000, downPollMs = 1500, minGapMs = 250, spread = () => 0,
+                onLoad = () => {}, onChanges = () => {}, onSession = () => {}, now = () => Date.now(), rand = Math.random }) {
+    Object.assign(this, { call, channel, classId, sessionId, pollMs, downPollMs, minGapMs, spread, onLoad, onChanges, onSession, now, rand });
     this.seq = 0; this.boardId = null; this.pulling = null; this.again = false; this.pulls = 0; this.stopped = false; this.lastNoticeAt = 0;
     this.lastPullAt = -Infinity; this.soon = null;
   }
   async start() {
-    await this.reload();
+    // The first load survives a crowd: when 300 desks open in the same second the gateway may drop some requests
+    // (network error, 5xx) — try again after a jittered wait (0.5–1.5 s, 1–3 s, 2–6 s, 4–12 s), never in lock-step.
+    for (let k = 0; ; k++) {
+      try { await this.reload(); break; }
+      catch (e) { if (!e?.network && !/fetch|network/i.test(e?.message || "") || k >= 4 || this.stopped) throw e;
+        await new Promise((r) => setTimeout(r, 500 * 2 ** k * (1 + this.rand()))); }
+    }
     this.offNotice = this.channel.onNotice((p) => this.notice(p));
-    this.offStatus = this.channel.onStatus((s) => { if (s === "SUBSCRIBED" && this.view) this.pull(); });
+    // Catch-up, so a missed notice never leaves the desk behind for long: pull when the channel (re)connects; while
+    // it is down, pull every few seconds; when the page comes back to the front or the network comes back, pull at once;
+    // and the slow poll as the last net.
+    this.offStatus = this.channel.onStatus((s) => {
+      if (s === "SUBSCRIBED") { this.upAgain(); if (this.view) this.pull(); }
+      else if (s === "CHANNEL_ERROR" || s === "TIMED_OUT" || s === "CLOSED") this.goneDown();
+    });
+    if (this.channel.down) this.goneDown();   // it went down before we were listening
     if (this.pollMs && typeof setInterval === "function") this.timer = setInterval(() => { if (!hidden()) this.pull(); }, this.pollMs);
+    if (typeof document !== "undefined" && typeof addEventListener === "function") {
+      this.onBack = () => { if (!hidden() && this.view && !this.stopped) this.pull(); };
+      document.addEventListener("visibilitychange", this.onBack); addEventListener("online", this.onBack);
+    }
     return this.view;
   }
-  stop() { this.stopped = true; this.offNotice?.(); this.offStatus?.(); clearInterval(this.timer); clearTimeout(this.soon?.t); this.soon = null; }
+  goneDown() { if (this.downTimer || !this.downPollMs || typeof setInterval !== "function" || this.stopped) return;
+    if (this.view && !hidden()) this.pull();   // whatever the drop may have cost, fetch it now
+    this.downTimer = setInterval(() => { if (!hidden()) this.pull(); }, this.downPollMs); }
+  upAgain() { clearInterval(this.downTimer); this.downTimer = 0; }
+  stop() { this.stopped = true; this.offNotice?.(); this.offStatus?.(); clearInterval(this.timer); this.upAgain(); clearTimeout(this.soon?.t); this.soon = null;
+    if (this.onBack) { document.removeEventListener("visibilitychange", this.onBack); removeEventListener("online", this.onBack); } }
 
   async reload() {
     if (this.sessionId) {

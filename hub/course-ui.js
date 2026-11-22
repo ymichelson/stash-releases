@@ -6,6 +6,7 @@
 import { Schools, CourseSearch, findByNameLive } from "./core.js";
 import { courseScore, CourseFindCache, CLOSE } from "./coursematch.js";
 import { SCHOOLS } from "./schools.js";
+import { agreeLineHtml, NOTE_CSS } from "./privacy-note.js";
 
 const HE = {
   "Where do you study?": "איפה לומדים?", "Asked once, so you find your classmates’ courses.": "שואלים רק פעם אחת, כדי שתמצאו את הקורסים של החברים ללימודים.",
@@ -101,6 +102,7 @@ export function startCourses(hub) {
     .nc-foot .btn.primary { flex:1 1 100%; max-width:none; height:50px; font-size:17px; border-radius:12px; order:-1; justify-content:center; }
   }
   @media (prefers-reduced-motion: reduce) { .nc-tick, .nc-found { animation:none; } .nc-sw::after { transition:none; } }`;
+  style.textContent += NOTE_CSS;   // the class privacy note (privacy-note.js) under found courses
   document.head.append(style);
 
   const myName = () => store.get("liveName", "") || (hub.LIVE ? "" : hub.myNameHere());
@@ -165,7 +167,7 @@ export function startCourses(hub) {
       ? `<div class="nc-found"><div class="nc-h">${he ? `כבר קיימים ב${esc(phrase())}` : `Already ${esc(at())}`}</div><div class="nc-group">${list.map((c, i) =>
           `<div class="nc-row thumbed" style="cursor:default">${hub.thumb((c.cover ?? 0) % 10)}<span class="nc-tx"><b>${esc(c.name)}</b>
             <span>${esc(c.course_code || "")}${c.instructor ? `<i class="nc-ins"> · ${esc(c.instructor)}</i>` : ""}${c.course_code || c.instructor ? " · " : ""}${esc(people(c.people))}</span></span>
-            <button class="btn" data-act="nc-join" data-i="${i}">${action(c)}</button></div>`).join("")}</div></div>`
+            <button class="btn" data-act="nc-join" data-i="${i}">${action(c)}</button></div>`).join("")}</div>${list.some(c => !c.already_member) ? agreeLineHtml(hub.lang) : ""}</div>`
       : searching ? `<div class="nc-looking"><i aria-hidden="true"></i>${he ? `מחפשים ב${esc(phrase())}…` : `Looking ${esc(at())}…`}</div>` : "";
     const me = myName();
     $("#nc-extra").innerHTML = (canBeFound() ? `<div class="nc-line nc-find"><span>${he ? `חברים ללימודים ב${esc(phrase())} יוכלו למצוא אותו לפי השם` : `Classmates ${esc(at())} can find it by its name`}</span>

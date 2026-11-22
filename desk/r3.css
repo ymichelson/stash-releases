@@ -1,0 +1,266 @@
+/* Class Hub desk, round 3 (r3.js) — only with ?design=r3. Colours: tokens only (site/hub/tokens.css). Coral and
+   butter are never text. Hairline surfaces, three weights, tabular times; nothing moves at rest. */
+:root { --ease-out: cubic-bezier(.23, 1, .32, 1); }
+.r3-app { position: fixed; inset: 0; display: grid; grid-template-columns: 248px minmax(0, 1fr); background: var(--paper); color: var(--ink); }
+
+/* sidebar: lectures, three quiet rows, a note about your desktop */
+.r3-side { box-shadow: inset -1px 0 0 var(--line); padding: var(--s-m) var(--s-m) var(--s-m); gap: 0; }
+.r3-side .back { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px; border-radius: var(--r-xs); color: var(--ink-2); font-weight: 500; width: max-content; }
+.r3-side .back:hover { background: var(--hover); color: var(--ink); }
+.r3-side .course-head { padding: var(--s-l) var(--s-s) var(--s-l); }
+.r3-side .course-head h1 { margin: 0; font: 600 22px/26px var(--serif); letter-spacing: -.015em; }
+.r3-side .course-head p { margin: 4px 0 0; color: var(--ink-2); font-size: 12px; }
+.r3-side .lectures { display: grid; gap: 1px; }
+.r3-side .lesson { grid-template-columns: 10px 1fr auto; padding: 6px var(--s-s); border-radius: var(--r-s); }
+.r3-side .lesson::before { content: ""; grid-row: 1; width: 8px; height: 8px; border-radius: 50%; background: var(--coral); align-self: center; }
+.r3-side .lesson:nth-child(3n+2)::before { background: var(--butter); }
+.r3-side .lesson:nth-child(3n+3)::before { background: var(--sky); }
+.r3-side .lesson b { grid-column: 2; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r3-side .lesson small { grid-column: 2; font-size: 11.5px; }
+.r3-side .lesson .state { grid-column: 3; grid-row: 1; }
+.r3-side .lesson.on { background: var(--selected); }
+.r3-gap { height: var(--s-l); }
+.r3-row { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 var(--s-s); border-radius: var(--r-s); font-weight: 500; text-align: start; }
+.r3-row:hover { background: var(--hover); }
+.r3-row .ic { color: var(--ink-2); }
+.r3-row .r { margin-left: auto; color: var(--ink-2); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.r3-foot { font-size: 12px; }
+.linkish { color: var(--sky-text); font: inherit; padding: 0; text-decoration: underline; text-underline-offset: 2px; }
+
+/* top bar */
+.r3-main { grid-template-rows: 56px minmax(0, 1fr) 212px; }
+.r3-bar { gap: var(--s-m); padding: 0 var(--s-l) 0 22px; border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); }
+.r3-bar h2 { font-size: 21px; letter-spacing: -.015em; }
+.r3-sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.r3-bar .conn { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); }
+.r3-bar .conn[data-s="SUBSCRIBED"] { background: var(--success); }
+
+/* the stage: the canvas, the zoom pane over it, the floating bars */
+.r3-stage { position: relative; overflow: hidden; min-height: 0; background: var(--well); }
+/* Zoom is driven frame by frame from one spring in r3.js (transform + opacity only, interruptible). CSS only sets the
+   resting looks; `.zooming` promotes the moving layers for the length of the motion and nothing else. */
+.r3-stage > .surface { position: absolute; inset: 0; transform-origin: 0 0; }
+.r3-stage.stepped > .surface { border-radius: 30px; box-shadow: 0 0 0 1.5px var(--hairline), 0 24px 60px rgb(var(--shade-rgb) / .16); }
+.r3-stage[data-zoom="1"] > .surface, .r3-stage[data-zoom="2"] > .surface { pointer-events: none; }
+.r3-stage.zooming > .surface, .r3-stage.zooming .r3-tile, .r3-stage.zooming .r3-tlbl { will-change: transform, opacity; }
+.r3-stage .navi { bottom: 72px; }
+.r3-stage[data-zoom="1"] .dock, .r3-stage[data-zoom="2"] .dock { pointer-events: none; }
+
+/* the whiteboard sheet in world space, behind the board */
+.r3-sheet { position: absolute; z-index: 0; border-radius: 22px; background: var(--surface); pointer-events: none;
+  box-shadow: 0 0 0 1px var(--hairline), 0 2px 8px rgb(var(--shade-rgb) / .04);
+  background-image: radial-gradient(circle at 1px 1px, rgb(var(--ink-rgb) / .07) 1px, transparent 1.2px); background-size: 20px 20px; }
+.r3-tab { position: absolute; left: 28px; top: -32px; height: 34px; padding: 0 14px 4px; border-radius: 10px 10px 0 0; background: var(--tab, var(--coral));
+  color: var(--ink); font: 600 13px/30px var(--font); white-space: nowrap; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
+.r3-tab { pointer-events: auto; cursor: grab; transition: translate 160ms var(--ease-out); }
+@media (hover: hover) { .r3-tab:hover { translate: 0 -2px; } }
+.r3-sheet.moving .r3-tab { cursor: grabbing; }
+.r3-sheet.moving { box-shadow: 0 0 0 1px var(--hairline), 0 18px 44px rgb(var(--shade-rgb) / .12); }
+.r3-grip { position: absolute; right: 6px; bottom: 6px; width: 18px; height: 18px; pointer-events: auto; cursor: nwse-resize; border-radius: 4px; opacity: .45;
+  background: linear-gradient(135deg, transparent 52%, var(--ink-3) 52% 58%, transparent 58% 70%, var(--ink-3) 70% 76%, transparent 76%); transition: opacity 140ms var(--ease-out); }
+.r3-sheet:hover .r3-grip, .r3-grip:active { opacity: 1; }
+.r3-tabnote { position: absolute; left: 28px; bottom: 14px; display: inline-flex; gap: 6px; align-items: center; color: var(--ink-2); font-size: 12px; }
+.r3-icon { cursor: default; }
+.r3-icon .glyph { display: inline-block; transition: transform 220ms var(--ease-out), filter 220ms var(--ease-out); }
+.r3-icon .glyph svg { filter: drop-shadow(0 2px 3px rgb(var(--shade-rgb) / .08)); }
+@media (hover: hover) { .r3-icon:hover .glyph { transform: translateY(-3px); filter: drop-shadow(0 6px 6px rgb(var(--shade-rgb) / .10)); } }
+.r3-icon:active .glyph { transform: scale(.94); transition-duration: 90ms; }
+.r3-icon.lifting .glyph, .r3-icon.picked .glyph { transform: translateY(-4px) scale(1.04); filter: drop-shadow(0 10px 10px rgb(var(--shade-rgb) / .14)); }
+.r3-icon:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 10px; }
+
+/* floating bars: Stash in the middle, the three zoom stops at the right */
+.r3-floats { position: absolute; left: 0; right: 0; bottom: 16px; display: flex; justify-content: center; pointer-events: none; z-index: 60; }
+.r3-floats > * { pointer-events: auto; }
+.r3-stash, .r3-stops { display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 12px; background: var(--surface);
+  box-shadow: 0 0 0 1px var(--hairline), 0 8px 20px rgb(var(--shade-rgb) / .08); }
+.r3-stash .sph { width: 22px; height: 22px; margin: 0 4px 0 6px; display: grid; place-items: center; }
+.r3-stash input { width: 300px; height: 32px; border: 0; border-radius: 8px; background: var(--well); padding: 0 100px 0 10px; font: inherit; color: var(--ink); outline: none; }
+.r3-stash input::placeholder { color: var(--ink-3); }
+.r3-stash input:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
+.r3-stash .only { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 7px; margin-left: -94px; margin-right: 6px; border-radius: 10px; background: var(--sky-fill); font-size: 11px; font-weight: 500; pointer-events: none; }
+.r3-stash button, .r3-stops button { height: 32px; padding: 0 10px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; font-weight: 500; color: var(--ink-2);
+  transition: background 140ms var(--ease-out), color 140ms var(--ease-out), transform 140ms var(--ease-out); }
+@media (hover: hover) { .r3-stash button:hover, .r3-stops button:not(.on):hover { background: var(--hover); color: var(--ink); } }
+.r3-stash button:active, .r3-stops button:active { transform: scale(.97); transition-duration: 80ms; }
+.r3-stash button:focus-visible, .r3-stops button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.r3-stash button.pick { background: var(--sky-fill); color: var(--sky-text); }
+.r3-stash button[aria-busy] { opacity: .6; }
+.r3-stops { position: absolute; right: 16px; bottom: 0; }
+.r3-stops button { position: relative; z-index: 1; }
+.r3-stops button.on { color: var(--on-primary); }
+/* the thumb rides the zoom spring (translate + scaleX from r3.js), so it travels with the picture, never ahead of it */
+.r3-stops .thumb { position: absolute; left: 0; top: 4px; height: 32px; width: 0; border-radius: 8px; background: var(--primary); transform-origin: 0 50%; pointer-events: none; }
+
+/* Catch me up */
+.r3-bubble { position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); width: min(560px, calc(100% - 32px)); z-index: 61; padding: 14px 16px;
+  border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--hairline), 0 18px 44px rgb(var(--shade-rgb) / .16); }
+.r3-bubble[data-open="0"] { pointer-events: none; }
+.r3-bubble .hd { display: flex; align-items: center; gap: 8px; }
+.r3-bubble .hd .sec { font-size: 12px; }
+.r3-bubble .only { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 7px; margin-left: auto; border-radius: 10px; background: var(--sky-fill); font-size: 11px; font-weight: 500; }
+.r3-bubble .said { margin-top: 10px; display: grid; gap: 6px; }
+.r3-bubble .said p { margin: 0; display: grid; grid-template-columns: 44px 1fr; gap: 8px; font-size: 13px; line-height: 18px; }
+.r3-bubble .said time { color: var(--ink-2); font-size: 12px; }
+.r3-bubble > p { margin: 10px 0 0; font-size: 12.5px; }
+@keyframes r3-rise { from { opacity: 0; transform: translate(-50%, 8px); } }
+
+/* zoom pane: tiles (kept between steps so they glide), the term canvas cards */
+.r3-zoom { position: absolute; inset: 0; z-index: 30; pointer-events: none; }
+.r3-stage[data-zoom="1"] .r3-zoom, .r3-stage[data-zoom="2"] .r3-zoom { pointer-events: auto; }
+.r3-tile { position: absolute; left: 0; top: 0; display: block; padding: 0; text-align: start; opacity: 0; transform-origin: 0 0; }
+.r3-tile .r3-mini { position: absolute; inset: 0; border-radius: 10px; background: var(--paper); box-shadow: 0 0 0 1px var(--hairline), 0 2px 6px rgb(var(--shade-rgb) / .05); overflow: hidden;
+  background-image: radial-gradient(circle at 1px 1px, rgb(var(--ink-rgb) / .09) 1px, transparent 1.2px); background-size: 8px 8px; }
+.r3-tile .r3-mini { transition: transform 240ms var(--ease-out), box-shadow 240ms var(--ease-out); }
+.r3-tile.on .r3-mini { box-shadow: 0 0 0 2px var(--focus); }
+@media (hover: hover) {
+  .r3-tile:hover .r3-mini { transform: translateY(-4px); box-shadow: 0 0 0 1px rgb(var(--ink-rgb) / .18), 0 14px 28px rgb(var(--shade-rgb) / .12); }
+  .r3-tile.on:hover .r3-mini { box-shadow: 0 0 0 2px var(--focus), 0 14px 28px rgb(var(--shade-rgb) / .12); } }
+.r3-tile:active .r3-mini { transform: scale(.98); transition-duration: 90ms; }
+.r3-tile:focus-visible { outline: none; }
+.r3-tile:focus-visible .r3-mini { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus); }
+.r3-tile.future .r3-mini { background: transparent; box-shadow: inset 0 0 0 1.5px rgb(var(--ink-rgb) / .16); display: grid; place-items: center; }
+.r3-tile .nx { display: inline-flex; gap: 6px; align-items: center; color: var(--ink-2); font-size: 12px; font-weight: 500; }
+.r3-tile .m-sheet { position: absolute; left: 5%; top: 16%; width: 64%; height: 76%; border-radius: 5px; background: var(--surface); box-shadow: 0 0 0 1px var(--hairline); }
+.r3-tile .m-sheet::before { content: ""; position: absolute; left: 4%; top: -10%; width: 22%; height: 10%; border-radius: 3px 3px 0 0; background: var(--tone); }
+.r3-tile .m-win { position: absolute; left: 73%; width: 23%; border-radius: 4px; background: var(--surface); box-shadow: 0 0 0 1px var(--hairline); }
+.r3-tile .m-win.a { top: 10%; height: 30%; } .r3-tile .m-win.b { top: 44%; height: 48%; }
+.r3-tile .m-drop { position: absolute; top: 30%; left: calc(10% + var(--k) * 9%); width: 7%; height: 18%; border-radius: 2px; }
+.r3-tlbl { position: absolute; left: 0; top: 0; display: grid; gap: 1px; white-space: nowrap; opacity: 0; pointer-events: none; }
+.r3-tlbl .wk { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
+.r3-tlbl .wk > i { width: 8px; height: 8px; border-radius: 50%; }
+.r3-tlbl .wk .live-dot { margin: 0; }
+.r3-tlbl .tt { font: 600 15px/19px var(--serif); letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; }
+.r3-tlbl .dt { font-size: 11.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.r3-tlbl:not(.full) .dt { display: none; }
+.r3-termhead { position: absolute; left: 32px; top: 18px; display: flex; align-items: baseline; gap: 10px; opacity: 0; visibility: hidden; }
+.r3-termhead .serif { font-size: 22px; letter-spacing: -.015em; }
+.r3-termhead span { color: var(--ink-2); }
+.r3-term { position: absolute; left: 32px; right: 32px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; opacity: 0; visibility: hidden; }
+.r3-term .tc { background: var(--surface); border-radius: 14px; padding: 14px 16px; box-shadow: 0 0 0 1px var(--hairline), 0 2px 8px rgb(var(--shade-rgb) / .04); min-width: 0; }
+.r3-term .tc.wide { grid-column: span 1; }
+.r3-term h4 { margin: 0 0 10px; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.r3-term h4 .ic { color: var(--ink-2); }
+.r3-term h4 .sph { width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, var(--white), transparent 40%), conic-gradient(from 200deg, var(--coral), var(--butter), var(--sky), var(--coral)); }
+.r3-term p { margin: 0 0 8px; font-size: 13px; line-height: 18px; }
+.r3-term .r3-badge { margin-inline-start: auto; padding: 1px 7px; border-radius: 99px; background: var(--butter-fill); color: var(--ink); font-size: 11px; font-weight: 600; }
+.r3-term .big { display: grid; gap: 2px; margin-bottom: 8px; }
+.r3-term .big .serif { font-size: 24px; line-height: 28px; letter-spacing: -.015em; }
+.r3-term .big span { color: var(--ink-2); font-size: 12.5px; }
+.r3-term .big span b { color: var(--ink); font-weight: 600; }
+.r3-term .row { display: flex; justify-content: space-between; gap: 8px; height: 24px; align-items: center; font-size: 12.5px; }
+.r3-term .tops { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.r3-term .tops figure { margin: 0; }
+.r3-term .tops .pic { height: 58px; border-radius: 8px; overflow: hidden; box-shadow: 0 0 0 1px var(--hairline); background: var(--well); }
+.r3-term .tops img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.r3-term .tops figcaption { font-size: 11.5px; color: var(--ink-2); margin-top: 4px; }
+
+/* the Shelf: a thin clock on top, the title, newest first with big pictures */
+.r3-shelf { background: var(--surface); box-shadow: inset 0 1px 0 var(--line); position: relative; min-height: 0; }
+.r3-shelf-in { position: absolute; inset: 0; display: grid; grid-template-columns: 172px minmax(0, 1fr); grid-template-rows: 34px 1fr; }
+.r3-clock { grid-column: 1 / -1; position: relative; margin: 16px 24px 0; height: 6px; }
+.r3-clock .track { position: absolute; inset: 0; border-radius: 3px; background: var(--well); overflow: hidden; }
+.r3-clock .track i { position: absolute; top: 0; bottom: 0; }
+.r3-clock .pin { position: absolute; top: -1px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 1.5px var(--ink-2); }
+.r3-clock .pin.mine { box-shadow: 0 0 0 1.5px var(--focus); }
+.r3-clock .pin.fresh { animation: r3-pin 700ms var(--ease-out); }
+.r3-clock .now { position: absolute; top: -6px; width: 2px; height: 18px; margin-left: -1px; border-radius: 1px; background: var(--recording); }
+.r3-clock .now b { position: absolute; top: 18px; left: -16px; font-size: 11px; font-weight: 600; color: var(--recording); }
+.r3-clock .t0 { position: absolute; left: 0; top: 10px; font-size: 11px; color: var(--ink-2); }
+@keyframes r3-pin { 0% { transform: scale(.2); } 55% { transform: scale(1.45); } }
+.r3-shelf-head { padding: 22px 0 0 24px; }
+.r3-shelf-head h3 { margin: 0; display: flex; align-items: baseline; gap: 8px; font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+.r3-shelf-head h3 .live-dot { align-self: center; margin: 0; }
+.r3-shelf-head .n { color: var(--ink-2); font-weight: 500; }
+.r3-shelf-head p { margin: 6px 0 12px; color: var(--ink-2); font-size: 12px; line-height: 16px; }
+.r3-add { display: flex; gap: 6px; flex-wrap: wrap; }
+.r3-cards { display: flex; gap: 12px; align-items: flex-start; padding: 20px 24px 12px 12px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.r3-card, .r3-well { flex: 0 0 150px; height: 132px; border-radius: 12px; }
+.r3-card { position: relative; background: var(--surface); overflow: hidden; box-shadow: 0 0 0 1px var(--hairline), 0 1px 2px rgb(var(--shade-rgb) / .05); touch-action: none;
+  transition: box-shadow 220ms var(--ease-out), translate 220ms var(--ease-out), scale 120ms var(--ease-out); }
+/* hover and press use the separate translate/scale properties, so they never fight the landing and FLIP transforms */
+@media (hover: hover) { .r3-card:hover { box-shadow: 0 0 0 1px rgb(var(--ink-rgb) / .16), 0 12px 24px rgb(var(--shade-rgb) / .10); translate: 0 -3px; } }
+.r3-card:active { scale: .98; transition-duration: 80ms; }
+.r3-card:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus); }
+.r3-card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--sky); opacity: 0; pointer-events: none; }
+.r3-card.fresh::after { animation: r3-ring 1400ms var(--ease-out); }
+@keyframes r3-ring { 0%, 35% { opacity: 1; } }
+.r3-card.mine { box-shadow: 0 0 0 2px var(--focus); }
+.r3-card .pic { height: 96px; background: var(--well); overflow: hidden; box-shadow: inset 0 -1px 0 var(--line); }
+.r3-card .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.r3-card .pic.note, .r3-card .pic .note { padding: 8px 9px; font-size: 12px; line-height: 16px; height: 100%; overflow: hidden; }
+.r3-card .pic .linkp { padding: 8px 9px; height: 100%; font-size: 12px; line-height: 16px; display: grid; align-content: start; gap: 3px; }
+.r3-card .by { height: 36px; display: flex; align-items: center; gap: 6px; padding: 0 9px; font-size: 12px; }
+.r3-card .by b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r3-card .by .tab { margin-left: auto; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.r3-card.pending { opacity: .7; }
+.r3-well { display: grid; place-items: center; align-content: center; gap: 6px; text-align: center; color: var(--ink-2); font-size: 12px; border: 1.5px dashed rgb(var(--ink-rgb) / .2); }
+.r3-cards .empty { margin: 30px 0 0; color: var(--ink-2); font-size: 13px; }
+.r3-people { padding: 10px 12px; display: grid; gap: 4px; }
+.r3-people .fine { color: var(--ink-2); font-size: 12px; margin: 8px 0 0; }
+
+/* Reduced motion: no travel, no scale, no lift. Zoom becomes a short cross-fade (r3.js), a new drop just appears with
+   its sky ring fading, and hovers keep only their colour and shadow. */
+@media (prefers-reduced-motion: reduce) {
+  .r3-clock .pin.fresh { animation: none; }
+  .r3-card, .r3-tile .r3-mini, .r3-icon .glyph, .r3-stash button, .r3-stops button { translate: none !important; scale: none !important; transition-property: box-shadow, background, color, filter !important; }
+  .r3-tile:hover .r3-mini, .r3-icon:hover .glyph, .r3-icon.lifting .glyph, .r3-icon.picked .glyph, .r3-icon:active .glyph, .r3-tile:active .r3-mini { transform: none; }
+}
+/* toasts sit above the Stash bar and the Shelf */
+html[data-design="r3"] .toast { bottom: 284px; }
+
+/* Build 6: the dates card on the term canvas + the rep's paste sheet (tokens only; Hebrew in Rubik, J18) */
+@font-face { font-family: "Stash Rubik"; src: url("../hub/vendor/fonts/rubik-hebrew-wght-5.3.0.woff2") format("woff2"); font-weight: 300 900; font-display: swap; unicode-range: U+0590-05FF, U+200C-2010, U+20AA, U+25CC, U+FB1D-FB4F; }
+.r3-dates :lang(he), .r3-dates-sheet :lang(he), .r3-dates [dir="auto"], .r3-dates-sheet [dir="auto"], .r3-dates-sheet textarea { font-family: "Rubik", "Stash Rubik", var(--font); }
+.r3-dates .big .sec { font-size: 12px; }
+.r3-rem { position: relative; display: grid; gap: var(--s-s); margin: 0 0 var(--s-m); padding: var(--s-s) var(--s-m) var(--s-s) calc(var(--s-m) + 6px); border-radius: var(--r-m); background: var(--well); font-size: 13px; line-height: 18px; font-weight: 500; }
+.r3-rem::before { content: ""; position: absolute; inset-inline-start: 6px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--coral); }
+.r3-rem .btn { justify-self: start; }
+.r3-dates-sheet .sheet { width: 480px; max-width: calc(100vw - 48px); }
+.r3-dates-sheet textarea { width: 100%; min-height: 180px; padding: var(--s-m); border: 0; border-radius: var(--r-m); background: var(--well); color: var(--ink); font: 400 14px/21px var(--font); resize: vertical; }
+.r3-dates-sheet .body { max-height: 52vh; overflow: auto; margin-bottom: var(--s-l); }
+.r3-dates-sheet .acts { display: flex; gap: var(--s-s); justify-content: flex-end; }
+.r3-drow { display: flex; align-items: center; gap: var(--s-m); padding: var(--s-s) 0; border-top: 1px solid var(--hairline); cursor: pointer; }
+.r3-drow:first-child { border-top: 0; }
+.r3-drow input { width: 18px; height: 18px; margin: 0; accent-color: var(--primary); }
+.r3-drow b { display: block; font-weight: 500; }
+.r3-drow small { display: block; color: var(--ink-2); font-size: 12px; }
+.r3-dates .row { height: auto; min-height: 24px; align-items: baseline; }
+.r3-dates .row span:first-child { flex: 1; min-width: 0; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r3-dates .row .sec { flex: none; white-space: nowrap; }
+.r3-dates .row + .btn, .r3-dates .big + .btn { margin-top: var(--s-s); }
+
+/* build 6: Moed B after Moed A stays on the dates card, quieter (Jonathan, 22 Nov) */
+.r3-dates .row.quiet { color: var(--ink-2); font-size: 13px; }
+
+/* J20 (corrected): the board tools stay, but quiet — a slim rail that wakes on hover; the "+" and right-click also bring
+   them. The zoom widget stays hidden: the three stops and pinch do that job. */
+.r3-app .navi { display: none; }
+.r3-app .dock { left: 12px; padding: 3px; gap: 0; border-radius: 12px; background: color-mix(in srgb, var(--surface) 82%, transparent);
+  box-shadow: 0 0 0 1px var(--hairline); opacity: .62; transition: opacity 180ms var(--ease-out), box-shadow 180ms var(--ease-out); }
+.r3-app .dock:hover, .r3-app .dock:focus-within { opacity: 1; box-shadow: 0 0 0 1px var(--hairline), 0 8px 20px rgb(var(--shade-rgb) / .08); }
+.r3-app .dock .tool { width: 30px; height: 30px; border-radius: 8px; }
+.r3-app .dock .tool svg { width: 16px; height: 16px; }
+.r3-app .dock .tool .stk { width: 14px; height: 14px; }
+.r3-app .dock .tool kbd { display: none; }
+.r3-app .dock .tool:active { scale: .94; }
+.r3-app .dock .vs { width: 16px; margin: 3px 0; }
+.r3-plus { position: absolute; left: 16px; bottom: 0; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: var(--ink-2);
+  background: var(--surface); box-shadow: 0 0 0 1px var(--hairline), 0 8px 20px rgb(var(--shade-rgb) / .08);
+  transition: color 140ms var(--ease-out), translate 200ms var(--ease-out), box-shadow 200ms var(--ease-out), scale 90ms var(--ease-out); }
+@media (hover: hover) { .r3-plus:hover { color: var(--ink); translate: 0 -2px; box-shadow: 0 0 0 1px var(--hairline), 0 12px 26px rgb(var(--shade-rgb) / .12); } }
+.r3-plus:active { scale: .95; }
+.r3-plus:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.r3-menu { position: fixed; z-index: 200; min-width: 208px; padding: 5px; border-radius: 12px; background: var(--surface);
+  box-shadow: 0 0 0 1px var(--hairline), 0 14px 36px rgb(var(--shade-rgb) / .16), 0 2px 6px rgb(var(--shade-rgb) / .06); font-size: 13px; }
+.r3-menu > button { width: 100%; height: 30px; display: flex; align-items: center; gap: 9px; padding: 0 9px; border-radius: 7px; color: var(--ink); text-align: start; outline: none; }
+.r3-menu > button .ic, .r3-menu > button .sp { width: 16px; color: var(--ink-2); flex: none; }
+.r3-menu > button:hover, .r3-menu > button:focus-visible { background: var(--hover); }
+.r3-menu > button:focus-visible { box-shadow: inset 0 0 0 1.5px var(--focus); }
+.r3-menu kbd { margin-left: auto; padding-left: 16px; color: var(--ink-3); font: inherit; font-size: 12px; }
+.r3-menu hr { border: 0; height: 1px; background: var(--line); margin: 5px 6px; }
+.r3-menu .sw { display: flex; gap: 8px; padding: 6px 9px 8px 34px; }
+.r3-menu .sw button { width: 20px; height: 20px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / .12); transition: scale 120ms var(--ease-out); }
+.r3-menu .sw button:hover { scale: 1.12; }
+.r3-menu .sw button[aria-checked="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--ink-2); }
+.r3-menu .sw button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.lessons-empty { margin: 4px 8px 8px; color: var(--ink-2); font-size: 12.5px; line-height: 17px; }

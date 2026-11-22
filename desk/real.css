@@ -54,3 +54,7 @@
 .miniboard .mb.fill-sky { background: var(--sky-fill); }
 .miniboard .mb.frame { background: transparent; box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; }
 .miniboard .mb.text { background: transparent; box-shadow: none; }
+
+/* the real phone, J16: a moment Catch up jumps to flashes once */
+.real-phone .flash { box-shadow: 0 0 0 3px var(--sky-fill); border-radius: var(--r-s); transition: box-shadow .3s; }
+@media (prefers-reduced-motion: reduce) { .real-phone .flash { transition: none; } }

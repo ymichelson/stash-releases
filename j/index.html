@@ -14,12 +14,12 @@
 <link rel="stylesheet" href="../hub/tokens.css">
 <style>
   body { margin:0; min-height:100dvh; display:grid; place-items:center; background:var(--paper); color:var(--ink);
-    font:400 15px/1.45 -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif; }
+    font:400 15px/1.45 "Stash Hebrew", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif; }
   a { color:inherit; }
 </style>
 </head>
 <body>
-<!-- Invite links: …/j/?c=K7Q4MZ (also …/j/#K7Q4MZ and …/j/K7Q4MZ via 404.html) → the hub, which asks "Join <course>?".
+<!-- Invite links: …/j/?c=K7Q4MZ or a personal link …/j/?c=K7Q4MZ2P (also …/j/#K7Q4MZ and …/j/K7Q4MZ via 404.html) → the hub, which asks "Join <course>?".
      The same shapes as StashCore SharedLink.code(in:). -->
 <p id="msg">Opening Stash… <a href="../hub/">Continue</a></p>
 <script>
@@ -29,7 +29,7 @@
   const raw = q.get("c") || q.get("code") || (path && path[1]) || location.hash.slice(1) || "";
   const code = raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
   const hub = new URL(path ? "../../hub/" : "../hub/", location.href);
-  if (/^[A-Z0-9]{6}$/.test(code)) hub.searchParams.set("code", code);
+  if (/^[A-Z0-9]{6}$|^[A-Z0-9]{8}$/.test(code)) hub.searchParams.set("code", code);   // 6 = class code, 8 = someone's personal / item link (classhub/invite)
   if (q.get("lang") === "he") hub.searchParams.set("lang", "he");
   let saved = null; try { saved = localStorage.getItem("stash.lang"); } catch {}
   if ((q.get("lang") || saved || (/^(he|iw)\b/i.test(navigator.language || "") ? "he" : "en")) === "he") { // the moment before the redirect, in Hebrew too

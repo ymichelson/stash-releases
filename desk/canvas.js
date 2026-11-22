@@ -19,8 +19,13 @@ const BOARD = new Set(["frame", "sticky", "shape", "text", "pin"]);
 const RESIZABLE = new Set(["frame", "sticky", "shape", "text", "pin", "win"]);
 const FILLS = ["butter", "coral", "sky", "well"];
 const MINZ = 0.2, MAXZ = 4;
+const FILL_NAMES = { butter: "yellow", coral: "coral", sky: "blue", well: "grey", white: "white" };
 
-export function createCanvas(host, { render, onChange = () => {}, onSelect = () => {}, onAsk = () => {}, fast = () => false, me = "You", history = null }) {
+export function createCanvas(host, { render, onChange = () => {}, onSelect = () => {}, onAsk = () => {}, fast = () => false, me = "You", history = null, bounds = null, onPinchOut = null }) {
+  // bounds: () => {x, y, w, h} in world units — a big desk, bigger than the window, not an endless canvas
+  // (classhub/DECISIONS.md J20 + correction): pan and zoom freely inside it; past an edge it gives like a rubber band
+  // and springs back when you let go; zoom stops at "all of it, with room" and at 250 %.
+  // onPinchOut: called when you pinch out past that (the r3 desk steps out to the lectures side by side).
   // history: { undo(), redo() } — the real desk undoes only YOUR changes through the server (ch_live_undo); the
   // prototype keeps the whole-desk snapshots below.
   const world = h(`<div class="canvas"><svg class="conns" aria-hidden="true"><defs>
@@ -42,7 +47,33 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
   const isBoard = (o) => BOARD.has(o.type);
 
   // ── camera ─────────────────────────────────────────────────────────────────────────────────────────────────
+  const PAD = 40;
+  function fitZ() { const b = bounds?.(), r = rect(); return b ? Math.min(r.width / (b.w + PAD * 2), r.height / (b.h + PAD * 2)) : MINZ; }
+  const zRange = () => { const lo = Math.min(1, fitZ()) * 0.85; return [lo, Math.max(lo, 2.5)]; };
+  // how far the camera may go on one axis: the desk's far edge may come to the middle of the window, no further
+  function axisRange(size, b0, bs, z) { return [size / 2 - (b0 + bs) * z, size / 2 - b0 * z]; }
+  const give = (o, d) => (o * d * 0.55) / (d + 0.55 * o);
+  function soft(v, [lo, hi], size) { return v > hi ? hi + give(v - hi, size * 0.3) : v < lo ? lo - give(lo - v, size * 0.3) : v; }
+  function hardCam(cam) {
+    const b = bounds?.(), r = rect(); if (!b || !r.width) return cam;
+    const [zl, zh] = zRange(), z = Math.max(zl, Math.min(zh, cam.z));
+    const cl = (v, [lo, hi]) => Math.max(lo, Math.min(hi, v));
+    return { z, x: cl(cam.x, axisRange(r.width, b.x, b.w, z)), y: cl(cam.y, axisRange(r.height, b.y, b.h, z)) };
+  }
+  // a pan in progress: the raw position follows your fingers, what you see gives past the edge
+  function panBy(dx, dy) {
+    if (!bounds) { C.cam.x += dx; C.cam.y += dy; return; }
+    const b = bounds(), r = rect(), z = C.cam.z;
+    C.raw ||= { x: C.cam.x, y: C.cam.y }; C.raw.x += dx; C.raw.y += dy;
+    C.cam.x = soft(C.raw.x, axisRange(r.width, b.x, b.w, z), r.width); C.cam.y = soft(C.raw.y, axisRange(r.height, b.y, b.h, z), r.height);
+  }
+  let settleT = 0;
+  function settle(ms = 0) {   // let go: spring back inside the desk
+    clearTimeout(settleT); settleT = setTimeout(() => { C.raw = null; const to = hardCam(C.cam);
+      if (Math.abs(to.x - C.cam.x) + Math.abs(to.y - C.cam.y) + Math.abs(to.z - C.cam.z) > 0.5) glide(to, 380); }, ms);
+  }
   function applyCam() {
+    if (bounds && !C.raw && !camAnim) Object.assign(C.cam, hardCam(C.cam));
     const { x, y, z } = C.cam;
     world.style.transform = `translate(${x}px, ${y}px) scale(${z})`; world.style.setProperty("--z", z);
     const g = 24 * z; host.style.backgroundSize = `${g}px ${g}px`; host.style.backgroundPosition = `${x + g / 2}px ${y + g / 2}px`;
@@ -52,7 +83,10 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
   const rect = () => host.getBoundingClientRect();
   const toWorld = (cx, cy) => { const r = rect(); return { x: (cx - r.left - C.cam.x) / C.cam.z, y: (cy - r.top - C.cam.y) / C.cam.z }; };
   const toScreen = (wx, wy) => { const r = rect(); return { x: r.left + C.cam.x + wx * C.cam.z, y: r.top + C.cam.y + wy * C.cam.z }; };
+  let pinchedOut = 0;
   function zoomAt(z, cx, cy) {
+    if (bounds && onPinchOut && z < zRange()[0] * 0.92 && C.cam.z <= zRange()[0] * 1.01) {   // past the widest: step out, once per gesture
+      if (performance.now() - pinchedOut > 700) { pinchedOut = performance.now(); onPinchOut(); } return; }
     z = Math.max(MINZ, Math.min(MAXZ, z)); const r = rect(), px = cx - r.left, py = cy - r.top;
     C.cam.x = px - (px - C.cam.x) * (z / C.cam.z); C.cam.y = py - (py - C.cam.y) * (z / C.cam.z); C.cam.z = z; applyCam(); saveSoon();
   }
@@ -65,7 +99,7 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
     return new Promise((res) => { const step = (now) => {
       const p = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - p, 3), lz = Math.log(from.z) + (Math.log(to.z) - Math.log(from.z)) * e;
       C.cam.z = Math.exp(lz); C.cam.x = from.x + (to.x - from.x) * e; C.cam.y = from.y + (to.y - from.y) * e; applyCam();
-      if (p < 1) camAnim = requestAnimationFrame(step); else { saveSoon(); res(); } }; camAnim = requestAnimationFrame(step); });
+      if (p < 1) camAnim = requestAnimationFrame(step); else { camAnim = 0; saveSoon(); res(); } }; camAnim = requestAnimationFrame(step); });
   }
   // `right`: room taken by a panel over the desk's right side (Ask Stash), so nothing hides under it
   function camFor(b, pad = 48, maxZ = 1, right = 0) {
@@ -92,8 +126,9 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
       if (el) el.replaceWith(nel); else world.append(nel);
       el = nel; C.els.set(o.id, el);
     }
-    Object.assign(el.style, { left: o.x + "px", top: o.y + "px", width: o.w + "px", height: o.h + "px",
-      zIndex: o.type === "win" ? 20 + (o.z || 0) : Z[o.type] ?? 3 });
+    const b = C.base?.get(o.id);   // mid-drag: stay put in layout, ride a translate
+    Object.assign(el.style, { left: (b ? b[0] : o.x) + "px", top: (b ? b[1] : o.y) + "px", width: o.w + "px", height: o.h + "px",
+      translate: b ? `${o.x - b[0]}px ${o.y - b[1]}px` : "", zIndex: o.type === "win" ? 20 + (o.z || 0) : Z[o.type] ?? 3 });
     el.classList.toggle("picked", C.sel.has(o.id)); el.classList.toggle("private", o.scope === "me");
     return el;
   }
@@ -179,7 +214,7 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
     const scopeable = board.length && list.every((o) => ["sticky", "shape", "text", "pin"].includes(o.type));
     const allMe = scopeable && list.every((o) => o.scope === "me");
     let html = "";
-    if (fillable) html += `<span class="sw">${FILLS.map((f) => `<button class="swatch fill-${f} ${list[0].fill === f ? "on" : ""}" data-c="fill" data-v="${f}" aria-label="${f}"></button>`).join("")}</span><span class="vs"></span>`;
+    if (fillable) html += `<span class="sw">${FILLS.map((f) => `<button class="swatch fill-${f} ${list[0].fill === f ? "on" : ""}" data-c="fill" data-v="${f}" aria-label="Colour: ${FILL_NAMES[f] || f}" title="Colour: ${FILL_NAMES[f] || f}"></button>`).join("")}</span><span class="vs"></span>`;
     if (list.length > 1 && list.some((o) => o.type !== "conn")) html += `${[["al", "alignL", "Align left  ⌥A"], ["ac", "alignC", "Align centres  ⌥H"], ["ar", "alignR", "Align right  ⌥D"], ["at", "alignT", "Align top  ⌥W"], ["am", "alignM", "Align middles  ⌥V"], ["ab", "alignB", "Align bottom  ⌥S"]]
       .map(([v, ic, t]) => `<button class="iconbtn" data-c="align" data-v="${v}" title="${t}" aria-label="${t}">${icon(ic, "s")}</button>`).join("")}
       ${list.length > 2 ? `<span class="vs"></span><button class="iconbtn" data-c="dist" data-v="h" title="Space evenly across  ⌥⇧H" aria-label="Distribute horizontally">${icon("distH", "s")}</button><button class="iconbtn" data-c="dist" data-v="v" title="Space evenly down  ⌥⇧V" aria-label="Distribute vertically">${icon("distV", "s")}</button>` : ""}<span class="vs"></span>`;
@@ -275,7 +310,8 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
   }
   function startPan(e) {
     e.preventDefault(); const sx = e.clientX, sy = e.clientY, ox = C.cam.x, oy = C.cam.y; host.classList.add("panning");
-    track(e, (ev) => { C.cam.x = ox + ev.clientX - sx; C.cam.y = oy + ev.clientY - sy; applyCam(); peekMap(); }, () => { host.classList.remove("panning"); saveSoon(); });
+    let lx = sx, ly = sy;
+    track(e, (ev) => { panBy(ev.clientX - lx, ev.clientY - ly); lx = ev.clientX; ly = ev.clientY; applyCam(); peekMap(); }, () => { host.classList.remove("panning"); settle(0); saveSoon(); });
   }
   function startMove(e, o) {
     const wasSel = C.sel.has(o.id);
@@ -291,7 +327,8 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
     track(e, (ev) => {
       const p = toWorld(ev.clientX, ev.clientY); let dx = p.x - start.x, dy = p.y - start.y;
       if (!moved && Math.hypot(dx, dy) * C.cam.z < 3) return;
-      if (!moved) { moved = true; C.drag.moving = true; host.classList.add("dragging"); moving.forEach((x) => C.els.get(x.id)?.classList.add("lifting")); ctx.classList.remove("on"); selbox.className = "selbox"; }
+      if (!moved) { moved = true; C.drag.moving = true; host.classList.add("dragging"); C.base = new Map(orig.map(([x, ox, oy]) => [x.id, [ox, oy]]));
+        moving.forEach((x) => C.els.get(x.id)?.classList.add("lifting")); ctx.classList.remove("on"); selbox.className = "selbox"; }
       if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }        // shift: straight lines only
       const b0 = bbox(orig.map(([x, ox, oy]) => ({ ...x, x: ox, y: oy })));
       const s = ev.metaKey || ev.ctrlKey ? { dx: 0, dy: 0, lines: [] } : snapTo({ ...b0, x: b0.x + dx, y: b0.y + dy }, others);
@@ -300,6 +337,7 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
       drawGuides(s.lines); drawConns(); drawMap();
     }, () => {
       C.drag = null; host.classList.remove("dragging"); drawGuides([]);
+      if (C.base) { C.base = null; moving.forEach(draw); }
       moving.forEach((x) => C.els.get(x.id)?.classList.remove("lifting"));
       if (!moved && !e.shiftKey && wasSel && C.sel.size > 1) select(o.id);
       updateSel(); if (moved) commit(before, moving.some(isBoard) ? "Move" : "Move window");
@@ -340,17 +378,57 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
       select([...base, ...hit]);
     }, () => { marquee.classList.remove("on"); });
   }
+  // past a limit things give a little and resist more the further you pull (Apple's rubber band), never a hard wall
+  const rubber = (over, dim, c = 0.55) => (over * dim * c) / (dim + c * Math.abs(over));
   function startResize(e, k) {
     e.stopPropagation(); const o = selected()[0]; if (!o) return; const before = begin(), s = toWorld(e.clientX, e.clientY), f = { x: o.x, y: o.y, w: o.w, h: o.h };
     const min = o.type === "win" ? [220, 160] : o.type === "frame" ? [160, 120] : [40, 28];
+    const others = C.objs.filter((x) => x.type !== "conn" && x !== o && visible(x));
+    const tag = over.appendChild(h(`<div class="sizetag tab" aria-hidden="true"></div>`));
+    host.classList.add("resizing"); C.els.get(o.id)?.classList.add("resizing");
+    let under = false;
     track(e, (ev) => {
       const p = toWorld(ev.clientX, ev.clientY), dx = p.x - s.x, dy = p.y - s.y; let { x, y, w, h: hh } = f;
       if (k.includes("e")) w = f.w + dx; if (k.includes("s")) hh = f.h + dy;
       if (k.includes("w")) { w = f.w - dx; x = f.x + dx; } if (k.includes("n")) { hh = f.h - dy; y = f.y + dy; }
       if (ev.shiftKey && k.length === 2) { const ratio = f.w / f.h; if (w / hh > ratio) w = hh * ratio; else hh = w / ratio; if (k.includes("w")) x = f.x + f.w - w; if (k.includes("n")) y = f.y + f.h - hh; }
-      if (w < min[0]) { if (k.includes("w")) x -= min[0] - w; w = min[0]; } if (hh < min[1]) { if (k.includes("n")) y -= min[1] - hh; hh = min[1]; }
+      let lines = [];
+      if (!(ev.metaKey || ev.ctrlKey) && !(ev.shiftKey && k.length === 2)) {
+        const sn = snapEdges({ x, y, w, h: hh }, k, others);
+        if (k.includes("e")) w += sn.dx; if (k.includes("w")) { x += sn.dx; w -= sn.dx; }
+        if (k.includes("s")) hh += sn.dy; if (k.includes("n")) { y += sn.dy; hh -= sn.dy; }
+        lines = sn.lines;
+      }
+      under = false;
+      if (w < min[0]) { const nw = min[0] - rubber(min[0] - w, min[0] * 0.35); if (k.includes("w")) x -= nw - w; w = nw; under = true; }
+      if (hh < min[1]) { const nh = min[1] - rubber(min[1] - hh, min[1] * 0.35); if (k.includes("n")) y -= nh - hh; hh = nh; under = true; }
       Object.assign(o, { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(hh) }); draw(o); drawConns(); updateSel(); onResize(o);
-    }, () => commit(before, "Resize"));
+      drawGuides(lines);
+      const r = rect(), c = toScreen(o.x + o.w / 2, o.y + o.h);
+      tag.textContent = `${Math.max(min[0], o.w)} × ${Math.max(min[1], o.h)}`;
+      tag.style.transform = `translate(${(c.x - r.left).toFixed(1)}px, ${(c.y - r.top + 10).toFixed(1)}px) translateX(-50%)`; tag.classList.add("on");
+    }, () => {
+      tag.remove(); drawGuides([]); host.classList.remove("resizing"); C.els.get(o.id)?.classList.remove("resizing");
+      if (under) {   // let go below the smallest size: it springs back out to it
+        const w = Math.max(min[0], o.w), hh = Math.max(min[1], o.h);
+        if (k.includes("w")) o.x -= w - o.w; if (k.includes("n")) o.y -= hh - o.h;
+        o.w = w; o.h = hh; animateTo([o]); updateSel(); setTimeout(() => onResize(o), 340);
+      }
+      commit(before, "Resize");
+    });
+  }
+  // the edges you are dragging line up with other things' edges and centres (same 6 screen px as moving)
+  function snapEdges(b, k, others) {
+    const t = 6 / C.cam.z, ex = k.includes("e") ? b.x + b.w : k.includes("w") ? b.x : null, ey = k.includes("s") ? b.y + b.h : k.includes("n") ? b.y : null;
+    let bx = null, by = null;
+    for (const o of others) {
+      if (ex != null) for (const c of [o.x, o.x + o.w / 2, o.x + o.w]) { const d = c - ex; if (Math.abs(d) <= t && (!bx || Math.abs(d) < Math.abs(bx.d))) bx = { d, at: c, o }; }
+      if (ey != null) for (const c of [o.y, o.y + o.h / 2, o.y + o.h]) { const d = c - ey; if (Math.abs(d) <= t && (!by || Math.abs(d) < Math.abs(by.d))) by = { d, at: c, o }; }
+    }
+    const lines = [];
+    if (bx) { const y0 = Math.min(b.y, bx.o.y), y1 = Math.max(b.y + b.h, bx.o.y + bx.o.h); lines.push([bx.at, y0 - 8, bx.at, y1 + 8]); }
+    if (by) { const x0 = Math.min(b.x, by.o.x), x1 = Math.max(b.x + b.w, by.o.x + by.o.w); lines.push([x0 - 8, by.at, x1 + 8, by.at]); }
+    return { dx: bx?.d || 0, dy: by?.d || 0, lines };
   }
   const onResize = (o) => { const el = C.els.get(o.id); el?.dispatchEvent(new CustomEvent("resized", { bubbles: false })); };
 
@@ -402,14 +480,15 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
       // a new section takes the objects it now surrounds to the back of it
       if (tool === "frame") { C.objs = [o, ...C.objs.filter((x) => x !== o)]; }
       drawAll(); select(o.id); commit(before, { sticky: "Sticky note", text: "Text", shape: "Shape", frame: "Section" }[tool]); setTool("select");
-      if (tool !== "frame") setTimeout(() => edit(o.id), 20); });
+      if (tool !== "frame") edit(o.id); });
   }
 
   // editing text in place (double-click, Enter, or right after creating)
   function edit(id) {
     const o = get(id), el = C.els.get(id); if (!o || !el) return; const t = el.querySelector(".txt, .frame-title b"); if (!t) return;
     stopEdit(); C.editing = { id, before: begin() }; t.contentEditable = "true"; t.spellcheck = false; el.classList.add("editing"); t.focus();
-    const range = document.createRange(); range.selectNodeContents(t); const s = getSelection(); s.removeAllRanges(); s.addRange(range);
+    const range = document.createRange(); range.selectNodeContents(t); if (!t.textContent) range.collapse(true);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(range);
     updateSel();
     t.addEventListener("keydown", (ev) => { if (ev.key === "Escape" || (ev.key === "Enter" && (ev.metaKey || o.type !== "sticky"))) { ev.preventDefault(); stopEdit(); } ev.stopPropagation(); });
   }
@@ -426,7 +505,7 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
     if (o?.type === "frame" && e.target.closest(".frame-title")) return edit(o.id);
     if (!o || o.type === "frame") { const before = begin(), p = toWorld(e.clientX, e.clientY);
       const s = { id: uid("sticky"), type: "sticky", x: Math.round(p.x - 80), y: Math.round(p.y - 70), w: 160, h: 140, text: "", fill: C.lastFill || "butter", scope: "class", by: me };
-      C.objs.push(s); drawAll(); select(s.id); commit(before, "Sticky note"); setTimeout(() => edit(s.id), 20); }
+      C.objs.push(s); drawAll(); select(s.id); commit(before, "Sticky note"); edit(s.id); }
   });
   // sticky checkboxes stay clickable
   world.addEventListener("click", (e) => { const box = e.target.closest(".box"); if (!box || C.editing) return; const el = box.closest("[data-obj]"), o = get(el.dataset.obj); if (!o?.html) return;
@@ -437,7 +516,8 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
     if (e.target.closest(".tx, .recap, .msgs, .ask-body, .navi")) { if (!e.ctrlKey && !e.metaKey) return; }
     e.preventDefault(); peekMap();
     if (e.ctrlKey || e.metaKey) { const k = Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0065)); zoomAt(C.cam.z * k, e.clientX, e.clientY); }
-    else { const f = e.deltaMode ? 16 : 1; C.cam.x -= (e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * f; C.cam.y -= (e.shiftKey && !e.deltaX ? 0 : e.deltaY) * f; applyCam(); saveSoon(); }
+    else { const f = e.deltaMode ? 16 : 1; cancelAnimationFrame(camAnim); camAnim = 0;
+      panBy(-(e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * f, -(e.shiftKey && !e.deltaX ? 0 : e.deltaY) * f); applyCam(); settle(140); saveSoon(); }
   }, { passive: false });
   // Safari trackpad pinch
   let gz = 1; host.addEventListener("gesturestart", (e) => { e.preventDefault(); gz = C.cam.z; });
@@ -490,6 +570,10 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
   addEventListener("keydown", (e) => {
     if (!host.isConnected) return;
     const typing = e.target.closest?.("input, textarea, [contenteditable=true]"); if (typing) return;
+    if (C.editing && !e.metaKey && !e.ctrlKey && (e.key.length === 1 || e.key === "Backspace" || e.key === "Enter")) {
+      const t = C.els.get(C.editing.id)?.querySelector("[contenteditable=true]");
+      if (t) { t.focus(); const r = document.createRange(); r.selectNodeContents(t); r.collapse(false); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); return; }
+    }
     const cmd = e.metaKey || e.ctrlKey, k = e.key.toLowerCase(), r = rect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     if (e.code === "Space" && !C.space) { C.space = true; host.classList.add("hand"); e.preventDefault(); return; }
     if (cmd && k === "z") { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
@@ -562,8 +646,10 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
     hasClip: () => !!C.clip,
     pasteClip() { if (!C.clip) return; const list = JSON.parse(C.clip); const p = toWorld(lastPointer.x, lastPointer.y), b = bbox(list);
       duplicate(list.map((o) => ({ ...o })), b ? Math.round(p.x - b.x - b.w / 2) : 24, b ? Math.round(p.y - b.y - b.h / 2) : 24); },
-    applyCam, isBoard, hint: (t) => toastish(t), showMap(on) { C.mapOn = on; nav.classList.toggle("nomap", !on); drawMap(); },
+    applyCam, isBoard, del, hint: (t) => toastish(t), showMap(on) { C.mapOn = on; nav.classList.toggle("nomap", !on); drawMap(); },
   };
+  // clicking anywhere outside the note you're typing in (the Shelf, the sidebar, a bar) finishes it, like on paper
+  addEventListener("pointerdown", (e) => { if (C.editing && host.isConnected && !e.target.closest?.("[contenteditable=true]")) stopEdit(); }, true);
   const lastPointer = { x: 0, y: 0 }; host.addEventListener("pointermove", (e) => { lastPointer.x = e.clientX; lastPointer.y = e.clientY; });
   setTool("select"); applyCam();
   return api;

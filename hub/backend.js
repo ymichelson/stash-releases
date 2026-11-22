@@ -53,6 +53,41 @@ export const RPC = Object.freeze({
   export_me: [],
 });
 
+/** The new Class Hub API (classhub/db/migrations, ch_*): only where it adds something the old calls can't do —
+ *  personal invite links with who-brought-whom credit, item links for WhatsApp, saves you can take back, copies folded
+ *  into one ("saved by N"), and the two content-free counts the week-6 proof needs (class opened, invite shared).
+ *  Checked against the classhub contract by site/hub/test/backend.test.mjs. If the live project doesn't have a ch_*
+ *  call yet, the page falls back to the old call (or simply shows less): see SupabaseBackend.ch(). */
+export const CH = Object.freeze({
+  ch_invite_preview: ["p_code"],
+  ch_join: ["p_code", "p_my_name", "p_platform", "p_via"],
+  ch_invite: ["p_class", "p_renew", "p_channel"],
+  ch_invite_stats: ["p_class"],
+  ch_item_link: ["p_item", "p_channel"],
+  ch_save_item: ["p_item", "p_saved"],
+  ch_item_groups: ["p_class"],
+  ch_track: ["p_class", "p_kind", "p_item", "p_source"],
+  ch_dates: ["p_class"],                    // build 6: the dates card (classhub/db/migrations/1410_hub_dates.sql)
+  ch_dates_save: ["p_class", "p_dates"],
+  ch_date_delete: ["p_class", "p_id"],
+  // the exam guide (build 7, examguide-ui.js): the rules-only guide's items, its "seen" mark, the class's exams, the
+  // stored AI guide a classmate's computer wrote, and whether one is writing it now
+  ch_exam_guide: ["p_class"],
+  ch_exam_guide_seen: ["p_class", "p_version"],
+  ch_exams: ["p_class"],
+  ch_smart_guide: ["p_class", "p_exam"],
+  ch_local_ai_status: ["p_class", "p_exam"],
+  // build 8 · requests (classhub/db/migrations/1500_requests.sql; requests-ui.js)
+  ch_requests: ["p_class"],
+  ch_request_ask: ["p_class", "p_text", "p_client_id"],
+  ch_request_fill: ["p_request", "p_item"],
+  ch_request_thank: ["p_request", "p_item", "p_close"],
+  ch_request_close: ["p_request", "p_how"],
+  ch_requests_seen: ["p_class"],
+});
+/** 6 letters = a class code, 8 = a personal or item link (classhub/invite). */
+export const joinCodeOf = raw => { const c = String(raw ?? "").toUpperCase().replace(/[^A-Z0-9]/g, ""); return /^[A-Z0-9]{6}$|^[A-Z0-9]{8}$/.test(c) ? c : null; };
+
 /** Tables the web reads directly (row-level security decides what comes back). */
 export const TABLES = Object.freeze(["spaces", "space_courses", "space_materials", "universities", "space_reactions",
                                      "space_week_titles", "space_info", "space_events", "space_hides"]);
@@ -86,6 +121,80 @@ export class SupabaseBackend {
     const { data, error } = await (await this.client()).rpc(name, params);
     if (error) throw Object.assign(new Error(error.message), { code: error.code });
     return data;
+  }
+
+  /** A new-API call by name (named arguments, so leaving one out uses the server's default). Throws `missing` = true
+   *  when the server doesn't have the function yet (the live project before its migration), so callers can fall back. */
+  async ch(name, ...args) {
+    const params = Object.fromEntries(CH[name].map((p, i) => [p, args[i]]).filter(([, v]) => v !== undefined));
+    const { data, error } = await (await this.client()).rpc(name, params);
+    if (error) throw Object.assign(new Error(error.message), { code: error.code, missing: error.code === "PGRST202" || error.code === "42883" });
+    return data;
+  }
+
+  // ——— the new API (CH) ———
+  /** What the join card shows: class name, rough size, who invited you. Falls back to the old preview for 6-letter codes. */
+  async invitePreview(code) {
+    try {
+      const r = await this.ch("ch_invite_preview", code);
+      return { status: r.status, name: r.class_name, people: r.people, inviter: r.inviter_name, needs_approval: r.needs_approval,
+               already_member: r.already_member, space_id: r.class_id, item_id: r.item_id, shared_item: r.shared_item };
+    } catch (e) {
+      if (!e.missing || code.length !== 6) throw e;
+      const p = await this.preview(code);
+      return p && { status: p.status === "ok" ? "ok" : p.status === "invalid" ? "not_found" : p.status, name: p.name, people: p.people,
+                    owner: p.owner_name, needs_approval: p.needs_approval, already_member: p.already_member, space_id: p.space_id ?? null };
+    }
+  }
+  /** Join by a class code or a personal / item link: the inviter is credited (ch_join). Old join_space as the fallback. */
+  async joinBy(code, name, via = "link") {
+    try {
+      const r = await this.ch("ch_join", code, name, "web", via);
+      return { status: r.status, space_id: r.class_id };
+    } catch (e) {
+      if (!e.missing || code.length !== 6) throw e;
+      const r = await this.join(code, name);
+      return r && { status: { requested: "waiting", invalid: "not_found", too_many_tries: "slow_down" }[r.status] ?? r.status, space_id: r.space_id };
+    }
+  }
+  /** Your personal invite (link, code, ready-made text). p_channel = the button pressed (counted, content-free). */
+  invite(space, channel = undefined, renew = undefined) { return this.ch("ch_invite", space, renew, channel); }
+  inviteStats(space) { return this.ch("ch_invite_stats", space); }
+  /** A link to one item for WhatsApp: classmates land on it, others see only the join card; joining credits you. */
+  itemLink(item, channel = undefined) { return this.ch("ch_item_link", item, channel); }
+  /** Save (keep) or un-save. Falls back to the old count-only note_save (no un-save there). */
+  async saveItem(item, saved = true) {
+    try { return await this.ch("ch_save_item", item, saved); }
+    catch (e) { if (!e.missing) throw e; if (saved) await this.noteSave(item); return null; }
+  }
+  // ——— build 8 · requests (requests-ui.js). Each throws `missing` on a server without 1500_requests.sql: the card hides. ———
+  requests(space) { return this.ch("ch_requests", space); }
+  askClass(space, text, clientId = crypto.randomUUID()) { return this.ch("ch_request_ask", space, text, clientId); }
+  fillRequest(request, item) { return this.ch("ch_request_fill", request, item); }
+  thankRequest(request, item = undefined, close = undefined) { return this.ch("ch_request_thank", request, item, close); }
+  closeRequest(request, how = undefined) { return this.ch("ch_request_close", request, how); }
+  requestsSeen(space) { return this.ch("ch_requests_seen", space); }
+  /** Class Hub notices on the course's channel (ids only) → fn(payload). Returns stop(). */
+  async notices(space, fn) {
+    const ch = await this.channel(space);
+    ch.stash.on.live.add(fn);
+    return () => { ch.stash.on.live.delete(fn); this.release(space); };
+  }
+  /** Copies folded into one + "saved by N": Map item id → { group, rep, copies, savedBy, savedByMe, items }. null = not on this server. */
+  async itemGroups(space) {
+    try {
+      const r = await this.ch("ch_item_groups", space), out = new Map();
+      for (const g of r?.groups ?? []) {
+        const v = { group: g.group_id, rep: g.rep, copies: g.copies, savedBy: g.saved_by, savedByMe: !!g.saved_by_me, items: g.items ?? [] };
+        for (const id of v.items) out.set(id, v);
+      }
+      return out;
+    } catch (e) { if (e.missing) return null; throw e; }
+  }
+  /** Content-free counts for the week-6 proof (OVERLAP decision 7: class_opened and invite_shared only, never item_opened). */
+  track(space, kind) {
+    if (kind !== "class_opened" && kind !== "invite_shared") return Promise.resolve(null);
+    return this.ch("ch_track", space, kind, undefined, "web").catch(() => null);
   }
 
   /** First visit: this browser becomes an anonymous device (Turnstile goes in front of this once it's set up). */
@@ -172,9 +281,11 @@ export class SupabaseBackend {
     this.channels = this.channels ?? new Map();
     let ch = this.channels.get(space);
     if (ch) return ch;
-    const on = { changed: new Set(), progress: new Set(), presence: new Set() };
+    const on = { changed: new Set(), progress: new Set(), presence: new Set(), live: new Set() };
     ch = sb.channel(`space:${space}`, { config: { private: true, presence: { key: String(this.me ?? "web") } } })
       .on("broadcast", { event: "changed" }, () => on.changed.forEach(f => f()))
+      // Class Hub notices (ids only), e.g. { kind: "request", id } from 1500_requests.sql: requests-ui.js listens
+      .on("broadcast", { event: "live" }, ({ payload }) => on.live.forEach(f => f(payload)))
       .on("broadcast", { event: "progress" }, ({ payload }) => on.progress.forEach(f => f(payload)))
       .on("presence", { event: "sync" }, () => on.presence.forEach(f => f(ch.presenceState())));
     ch.stash = { on, here: null, subscribed: false };
@@ -252,18 +363,18 @@ export class SupabaseBackend {
   async share(space, draft, course = null, clientId = crypto.randomUUID()) {
     const row = (await this.rpc("add_material", space, clientId, draft.kind, draft.title ?? null, draft.body ?? null,
                                 draft.url ?? null, course, undefined, undefined, undefined, undefined, undefined,
-                                undefined, "web"))?.[0];
+                                undefined, draft.from ?? "web"))?.[0];   // from: "web-import" for a class chat (import-ui.js)
     return row;
   }
 
   /** Share a file: the row first (everyone sees "Name is adding …" at once), then the upload with progress
    *  (Presence says who's adding, Broadcast carries progress at most once a second), then material_ready. */
-  async shareFile(space, file, course = null, clientId = crypto.randomUUID(), onLocalProgress = () => {}, title = null, thumb = null) {
+  async shareFile(space, file, course = null, clientId = crypto.randomUUID(), onLocalProgress = () => {}, title = null, thumb = null, from = "web") {
     file = await withoutPhotoDetails(file);   // no GPS / camera / dates in a photo (SharedImages on the Mac)
     const sha = await sha256(file);
     const kind = file.type.startsWith("image/") ? "image" : "file";
     const row = (await this.rpc("add_material", space, clientId, kind, title || file.name, null, null, course, file.name, file.size,
-                                file.type || null, sha, !!thumb, null, "web"))?.[0];
+                                file.type || null, sha, !!thumb, null, from))?.[0];
     if (!row || row.duplicate_of || row.existed) return row;
     const channel = this.channels?.get(space);
     // Never the file's name (a removed member's open socket hears Presence for up to an hour: THREAT-MODEL T6), and

@@ -28,7 +28,7 @@ export function mockServer({ store, notify: send = () => {} }) {
     file: it.file ?? null, ready: it.ready, added_by: who(s, it.class_id, it.by), mine: it.by === me, source: "web", created_at: it.at, save_count: 0, saved_by_me: false });
   const sessionJson = (s, x, me) => ({ session_id: x.id, class_id: x.class_id, title: x.title, state: x.ended_at ? "ended" : "live", seq: x.seq,
     started_at: x.started_at, started_by: who(s, x.class_id, x.by), started_by_me: x.by === me, ended_at: x.ended_at, ms: Date.now() - Date.parse(x.started_at),
-    listening: x.listening || { on: false, by: null, since: null, stale: false, mine: false, source_id: null }, focus: null, primary_source: null, allow_listen: true });
+    listening: x.listening ? { ...x.listening, mine: x.listening.by?.user_id === me } : { on: false, by: null, since: null, stale: false, mine: false, source_id: null }, focus: null, primary_source: null, allow_listen: true });
   const dropJson = (s, d, me) => ({ drop_id: d.id, session_id: d.session_id, item: itemJson(s, s.items[d.item_id], me), dropped_by: who(s, d.class_id, d.by),
     mine: d.by === me, at: d.at, t_ms: d.t_ms, pinned: false, anchor: null, on_board: [], scope: "class", seq: d.seq });
   const objJson = (s, o) => { const b = s.boards[o.board_id];
@@ -43,6 +43,11 @@ export function mockServer({ store, notify: send = () => {} }) {
   };
   const bumpSession = (s, x, kind, id) => { x.seq++; notify(`space:${x.class_id}`, "live", { session_id: x.id, seq: x.seq, kind, id }); return x.seq; };
   const boardFor = (s, cls, session) => Object.values(s.boards).find((b) => b.class_id === cls && (b.session_id || null) === (session || null));
+  const map = (s, sid) => { s.map ||= {}; return (s.map[sid] ||= { hidden: [], questions: [], gists: {} }); };
+  const lostCounts = (s, sid, kind) => { const by = new Map();
+    for (const m of (s.marks || []).filter((y) => y.session_id === sid && (!kind || y.kind === kind))) { const k = `${Math.floor(m.t_ms / 30000)}|${m.kind}`;
+      (by.get(k) || by.set(k, new Set()).get(k)).add(m.by); }
+    return [...by].filter(([, p]) => p.size >= 2).map(([k, p]) => ({ t_ms: Number(k.split("|")[0]) * 30000, kind: k.split("|")[1], count: p.size })); };
   const state = (o) => ({ x: o.x, y: o.y, w: o.w, h: o.h, z: o.z, data: o.data, version: o.version, deleted: !!o.deleted });
 
   const E = {
@@ -92,6 +97,55 @@ export function mockServer({ store, notify: send = () => {} }) {
       return { sessions: Object.values(s.sessions).filter((x) => x.class_id === p_class).sort((a, b) => b.started_at.localeCompare(a.started_at))
         .map((x) => ({ ...sessionJson(s, x, me), drop_count: Object.values(s.drops).filter((d) => d.session_id === x.id).length, segment_count: s.segments.filter((g) => g.session_id === x.id).length, has_recap: false })), next_before: null }; },
     ch_live_recap(s, me, { p_session }) { const x = s.sessions[p_session]; member(s, x.class_id, me); return { session: sessionJson(s, x, me), recap: null, drops: [], board: null, transcript: null, attended: null }; },
+    // Round-3 desk (design=r3): the semester canvas and Catch me up. Same shapes as 0510/0410/1030, much simpler rules.
+    ch_exams(s, me, { p_class }) { member(s, p_class, me); s.exams ||= [];
+      return { exams: s.exams.filter((e) => e.class_id === p_class).sort((a, b) => String(a.exam_date).localeCompare(String(b.exam_date)))
+        .map((e) => ({ exam_id: e.id, title: e.title, exam_date: e.exam_date, week_from: null, week_to: null, guide_made_at: null, mine: e.by === me })),
+        whole_course_made_at: null, ai: { on: false, opted_out: false, can_change: false } }; },
+    ch_exam_save(s, me, { p_class, p_title, p_date = null }) { member(s, p_class, me); s.exams ||= [];
+      const t = String(p_title || "").trim(); if (!t || t.length > 80) return { status: "bad_title" };
+      const id = rid(); s.exams.push({ id, class_id: p_class, title: t, exam_date: p_date, by: me }); return { status: "ok", exam_id: id }; },
+    // Build 6: the dates card (1410_hub_dates.sql). Same shapes; Israel days; owner/helper write; same uid = moved.
+    ch_dates(s, me, { p_class }) { const m = member(s, p_class, me); s.dates ||= [];
+      const il = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(d));
+      const hm = (d) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jerusalem", hour: "numeric", minute: "2-digit", hourCycle: "h23" }).format(new Date(d)).replace(/^0(?=\d:)/, "");
+      const today = il(Date.now()), days = (d) => Math.round((Date.parse(il(d)) - Date.parse(today)) / 864e5);
+      const moed = (t) => { const x = /moed\s*([abc])(?![a-z])|\u05de\u05d5\u05e2\u05d3\s*([\u05d0\u05d1\u05d2])/i.exec(t); return x ? (x[1] ? x[1].toUpperCase() : { "\u05d0": "A", "\u05d1": "B", "\u05d2": "C" }[x[2]]) : null; };
+      const dates = s.dates.filter((d) => d.class_id === p_class && il(d.starts_at) >= today).sort((a, b) => a.starts_at.localeCompare(b.starts_at)).slice(0, 60)
+        .map((d) => ({ id: d.id, kind: d.kind, title: d.title, moed: moed(d.title), starts_at: d.starts_at, all_day: d.all_day, location: d.location,
+          day: il(d.starts_at), time: d.all_day ? null : hm(d.starts_at), days_left: days(d.starts_at) }));
+      return { tz: "Asia/Jerusalem", today, can_edit: m.role === "owner" || m.role === "helper", next: dates[0] || null, tomorrow: dates.filter((d) => d.days_left === 1), dates }; },
+    ch_dates_save(s, me, { p_class, p_dates }) { const m = member(s, p_class, me); s.dates ||= [];
+      if (m.role !== "owner" && m.role !== "helper") throw err("owner or helper only");
+      if (!Array.isArray(p_dates)) return { status: "bad_dates" }; if (p_dates.length > 60) return { status: "too_many" };
+      let saved = 0, skipped = 0;
+      for (const d of p_dates) {
+        const t = String(d.title || "").replace(/\s+/g, " ").trim();
+        if (!["exam", "deadline"].includes(d.kind) || !t || isNaN(Date.parse(d.starts_at))) { skipped++; continue; }
+        const row = { kind: d.kind, title: t.slice(0, 120), starts_at: new Date(d.starts_at).toISOString(), all_day: !!d.all_day, location: d.location || null };
+        const uid = d.id ? null : d.uid || `ch-dates:${d.kind}:${t.toLowerCase()}`;
+        const have = s.dates.find((x) => x.class_id === p_class && (d.id ? x.id === d.id : x.uid === uid));
+        if (d.id && !have) { skipped++; continue; }
+        if (have) Object.assign(have, row); else s.dates.push({ id: rid(), class_id: p_class, uid, ...row });
+        saved++;
+      }
+      return { status: "ok", saved, skipped }; },
+    ch_date_delete(s, me, { p_class, p_id }) { const m = member(s, p_class, me); s.dates ||= [];
+      if (m.role !== "owner" && m.role !== "helper") throw err("owner or helper only");
+      const i = s.dates.findIndex((x) => x.class_id === p_class && x.id === p_id); if (i < 0) return { status: "not_found" };
+      s.dates.splice(i, 1); return { status: "ok" }; },
+    ch_top_items(s, me, { p_class, p_limit = 10 }) { member(s, p_class, me);
+      const count = {}; for (const d of Object.values(s.drops)) if (d.class_id === p_class) count[d.item_id] = (count[d.item_id] || 0) + 1;
+      const items = Object.values(s.items).filter((it) => it.class_id === p_class && visibleItem(it))
+        .map((it) => ({ ...itemJson(s, it, me), group_id: it.id, copies: 1, saved_by_count: it.saves || count[it.id] || 0, saved_by_me: false }))
+        .sort((a, b) => b.saved_by_count - a.saved_by_count || String(b.created_at).localeCompare(String(a.created_at))).slice(0, p_limit);
+      return { days: 7, items }; },
+    ch_live_catchup(s, me, { p_session, p_since = null }) { const x = s.sessions[p_session]; if (!x) throw err("members only"); member(s, x.class_id, me);
+      const start = Date.parse(x.started_at), since = Math.max(start, p_since ? Date.parse(p_since) : Date.now() - 5 * 60000), since_ms = since - start;
+      return { session: sessionJson(s, x, me), since: new Date(since).toISOString(), since_ms, now_ms: Date.now() - start, from: p_since ? "asked" : "start", focus: null, focus_changes: [],
+        drops: Object.values(s.drops).filter((d) => d.session_id === x.id && d.t_ms >= since_ms && visibleItem(s.items[d.item_id])).map((d) => dropJson(s, d, me)),
+        segments: s.segments.filter((g) => g.session_id === x.id && (g.end_ms ?? g.t_ms) >= since_ms - 15000),
+        board: { placed: 0, changed: 0, removed: 0, placed_objects: [] }, marks: [], stash_actions: [] }; },
     ch_live_end(s, me, { p_session }) { const x = s.sessions[p_session]; member(s, x.class_id, me); x.ended_at = now(); bumpSession(s, x, "session", x.id); return { status: "ok", session: sessionJson(s, x, me) }; },
     ch_live_join(s, me, { p_session }) { const x = s.sessions[p_session]; if (!x) throw err("members only"); member(s, x.class_id, me);
       return { session: sessionJson(s, x, me), me: { joined_at: now(), last_seen_at: null, follow_live: false } }; },
@@ -189,10 +243,49 @@ export function mockServer({ store, notify: send = () => {} }) {
     },
     ch_desk_layout(s, me, { p_class, p_mode }) { member(s, p_class, me); const l = s.layouts[`${p_class}|${me}|${p_mode}`]; return { mode: p_mode, scope: "me", windows: l || null, updated_at: null }; },
     ch_desk_layout_save(s, me, { p_class, p_mode, p_windows }) { member(s, p_class, me); s.layouts[`${p_class}|${me}|${p_mode}`] = p_windows; return { status: "ok" }; },
+    // The desk's channel (1320/1330). The demo has no Realtime rules: the class topic, always a small room.
+    ch_desk_channel(s, me, { p_class }) { member(s, p_class, me); const n = s.members.filter((x) => x.class_id === p_class).length;
+      return { topic: `space:${p_class}`, me, people: n, big: false, gap_ms: 0, next_ms: 20000, role: member(s, p_class, me).role || "member", hidden: [] }; },
+    ch_desk_here(s, me, { p_class, p_session }) { member(s, p_class, me); const x = p_session ? s.sessions[p_session] : null;
+      return { status: "ok", seq: x ? x.seq : null, here: null, faces: [], followers: 0, hidden: [], people: s.members.filter((m) => m.class_id === p_class).length, big: false, gap_ms: 0, next_ms: 20000 }; },
+    ch_desk_follow() { return { status: "ok", follows: null }; },
+    // Demo only (not a real endpoint): the sample lecture plays fast, so "now" in the lecture is set to its clock.
+    ch_demo_clock(s, me, { p_session, p_ms }) { const x = s.sessions[p_session]; member(s, x.class_id, me); x.started_at = new Date(Date.now() - p_ms).toISOString(); return { status: "ok" }; },
+    // The lecture map (1600_lecture_map.sql): what the class adds on top of the cards every device builds by rules.
+    ch_live_mark(s, me, { p_session, p_kind = "important" }) { const x = s.sessions[p_session]; if (!x) throw err("members only"); member(s, x.class_id, me);
+      if (x.ended_at) return { status: "ended", t_ms: null };
+      const t = Date.now() - Date.parse(x.started_at); s.marks ||= [];
+      if (s.marks.some((m) => m.session_id === x.id && m.by === me && m.kind === p_kind && Date.now() - m.at < 30000)) return { status: "already", t_ms: t };
+      s.marks.push({ session_id: x.id, by: me, kind: p_kind, t_ms: t, at: Date.now() }); bumpSession(s, x, "marks", null); return { status: "ok", t_ms: t }; },
+    ch_live_marks(s, me, { p_session }) { const x = s.sessions[p_session]; member(s, x.class_id, me); return { moments: lostCounts(s, x.id, null), mine: (s.marks || []).filter((m) => m.session_id === x.id && m.by === me).map(({ t_ms, kind }) => ({ t_ms, kind })) }; },
+    ch_map_state(s, me, { p_session }) { const x = s.sessions[p_session]; if (!x) throw err("members only"); member(s, x.class_id, me); const M = map(s, x.id);
+      return { session_id: x.id, ai_on: !s.mapAiOff, hidden: M.hidden.map((h) => ({ card: h.card, mine: h.by === me })),
+        questions: M.questions.map((q) => ({ id: q.id, card: q.card, t_ms: q.t_ms, text: q.text, mine: q.by === me, at: q.at })),
+        gists: Object.values(M.gists).sort((a, b) => String(a.part).localeCompare(String(b.part))), lost: lostCounts(s, x.id, "lost") }; },
+    ch_map_hide(s, me, { p_session, p_card, p_hidden = true }) { const x = s.sessions[p_session]; member(s, x.class_id, me); const M = map(s, x.id);
+      if (!/^[a-z]{2,10}:[A-Za-z0-9_-]{1,64}$/.test(p_card || "")) throw err("p_card", 400);
+      M.hidden = M.hidden.filter((h) => h.card !== p_card); if (p_hidden) M.hidden.push({ card: p_card, by: me });
+      bumpSession(s, x, "map", null); return { status: "ok" }; },
+    ch_map_ask(s, me, { p_session, p_text, p_card = null, p_t_ms = null }) { const x = s.sessions[p_session]; member(s, x.class_id, me); const M = map(s, x.id);
+      const t = String(p_text || "").replace(/\s+/g, " ").trim(); if (!t || t.length > 280 || /https?:\/\/|www\./i.test(t)) return { status: "bad_text", question: null };
+      if (M.questions.filter((q) => q.by === me).length >= 20) return { status: "slow_down", question: null };
+      const q = { id: rid(), card: p_card, t_ms: p_t_ms ?? Date.now() - Date.parse(x.started_at), text: t, by: me, at: now() }; M.questions.push(q);
+      bumpSession(s, x, "map", null); return { status: "ok", question: { id: q.id, card: q.card, text: t, mine: true } }; },
+    ch_map_question_remove(s, me, { p_question }) { for (const [sid, M] of Object.entries(s.map || {})) { const q = M.questions.find((y) => y.id === p_question);
+      if (!q) continue; const x = s.sessions[sid]; const m = member(s, x.class_id, me); if (q.by !== me && !["owner", "helper"].includes(m.role)) return { status: "not_allowed" };
+      M.questions = M.questions.filter((y) => y !== q); bumpSession(s, x, "map", null); return { status: "ok" }; } throw err("members only"); },
+    ch_map_gist_put(s, me, { p_session, p_part, p_title, p_gist, p_sources, p_lang = null }) { const x = s.sessions[p_session]; const m = member(s, x.class_id, me);
+      if (s.mapAiOff) return { status: "ai_off" };
+      if (x.listening?.by?.user_id !== me && !["owner", "helper"].includes(m.role)) return { status: "not_allowed" };
+      const ids = new Set(s.segments.filter((g) => g.session_id === x.id).map((g) => String(g.segment_id)));
+      if (!ids.has(String(p_part)) || !Array.isArray(p_sources) || !p_sources.length || p_sources.some((y) => !ids.has(String(y)))) return { status: "bad_sources" };
+      if (!p_title || !p_gist || p_title.length > 60 || p_gist.length > 220 || /https?:\/\/|www\.|</i.test(p_title + p_gist)) return { status: "bad_text" };
+      map(s, x.id).gists[p_part] = { part: p_part, title: p_title, gist: p_gist, sources: p_sources, lang: p_lang, at: now() };
+      bumpSession(s, x, "map", null); return { status: "ok" }; },
     // A member's Mac sends transcript lines (demo + tests only use this to stand in for the Mac).
     ch_live_transcript_push(s, me, { p_session, p_segments }) {
       const x = s.sessions[p_session]; member(s, x.class_id, me);
-      for (const g of p_segments) { const seq = bumpSession(s, x, "transcript", null); s.segments.push({ segment_id: rid(), session_id: x.id, n: g.n, t_ms: g.t_ms, text: g.text, seq }); }
+      for (const g of p_segments) { const seq = bumpSession(s, x, "transcript", null); s.segments.push({ segment_id: rid(), session_id: x.id, n: g.n, t_ms: g.t_ms, end_ms: g.end_ms ?? null, text: g.text, lang: g.lang ?? null, seq }); }
       x.listening = { on: true, by: who(s, x.class_id, me), since: x.listening?.since || now(), stale: false, mine: false, source_id: null };
       return { status: "ok", accepted: p_segments.length, skipped: 0, seq: x.seq };
     },

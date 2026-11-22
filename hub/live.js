@@ -3,13 +3,22 @@
 // this browser is a member of on the server, and its Add / sticker / delete / join / leave go there. The same server
 // functions as the Mac app (backend/supabase/shared.sql), so what one adds shows on the other within ~20 seconds.
 // Publishable key only — row-level security guards; never a secret key (SupabaseBackend refuses one).
-import { SupabaseBackend } from "./backend.js";
+import { SupabaseBackend, joinCodeOf } from "./backend.js";
 import { Presence, ShownTitle } from "./core.js";
 import { PDFThumb } from "./pdfthumb.js";
+import { noteHtml, noteWords, NOTE_CSS } from "./privacy-note.js";
 
+// ?backend=local on this machine (127.0.0.1 / localhost only): the LOCAL Supabase of classhub/desk/stack/up.sh, for the
+// end-to-end tests (classhub/desk/e2e/phone-hub.test.mjs). Its key is the Supabase CLI's fixed demo key, valid nowhere else.
+const LOCAL = (() => {
+  const loc = globalThis.location; if (!loc || !/^(127\.0\.0\.1|localhost)$/.test(loc.hostname)) return false;
+  const q = new URLSearchParams(loc.search).get("backend");
+  try { if (q === "local") sessionStorage.setItem("stash.backend", "local"); if (q === "live") sessionStorage.removeItem("stash.backend"); return sessionStorage.getItem("stash.backend") === "local"; }
+  catch { return q === "local"; }
+})();
 export const SERVER = Object.freeze({
-  url: "https://gvxouyoucqojpghqzuks.supabase.co",
-  publishableKey: "sb_publishable_PomoWbTbDphGFReApvWYIA_GHWqam62",
+  url: LOCAL ? "http://127.0.0.1:54321" : "https://gvxouyoucqojpghqzuks.supabase.co",
+  publishableKey: LOCAL ? "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH" : "sb_publishable_PomoWbTbDphGFReApvWYIA_GHWqam62",
   // Web push (new things + dates-card reminders): the VAPID public key once functions/push-send is deployed with its
   // keys (GO-LIVE.md Part 6). Empty = no push on the page.
   vapidPublicKey: "",
@@ -60,6 +69,7 @@ export function itemFrom(row, { people, me, lastSeen, mine = [], ME = "You", lan
     isNew: !!lastSeen && row.added_by !== me && new Date(row.created_at) > new Date(lastSeen),
     stickers: Object.fromEntries((row.stickers || []).map((n, i) => [i + 1, n]).filter(([, n]) => n > 0)),
     mine, filePath: row.file_path, fileType: row.file_type, pinned: !!row.pinned, thumbPath: row.thumb_path || null,
+    addedBy: row.added_by, savedBy: 1 + (row.saves || 0), savedByMe: false,
   };
   if (kind === "note") it.text = row.body || row.title || "";
   if (kind === "link" && !/^https?:\/\//i.test(row.url || "")) return null;   // the server allows only http(s); check again
@@ -78,6 +88,35 @@ export function itemFrom(row, { people, me, lastSeen, mine = [], ME = "You", lan
   return it;
 }
 
+/** Copies of the same thing fold into one sheet ("saved by N"; classhub ch_item_groups). Pure. `groups`: Map item id →
+ *  { rep, copies, savedBy, savedByMe, items } (null when the server doesn't have it: then "saved by" = adder + saves).
+ *  The shown copy gets `also` (the other people who added it, by the names this page shows) and `copies`. */
+export function foldCopies(items, groups, nameOf = () => null) {
+  if (!groups) return items;
+  const byId = new Map(items.map(i => [i.id, i])), out = [];
+  for (const it of items) {
+    const g = groups.get(it.id);
+    if (!g) { it.savedBy = 1; it.copies = 1; it.also = []; out.push(it); continue; }
+    const here = g.items.filter(id => byId.has(id)), show = here.includes(g.rep) ? g.rep : here[0];
+    it.savedBy = g.savedBy; it.savedByMe = g.savedByMe;
+    if (it.id !== show) continue;   // another copy of what's shown
+    it.copies = here.length;
+    it.also = [...new Set(here.filter(id => id !== it.id).map(id => byId.get(id)).filter(o => o.addedBy !== it.addedBy).map(o => nameOf(o)).filter(Boolean))];
+    it.foldedIds = here;
+    out.push(it);
+  }
+  return out;
+}
+
+/** The WhatsApp message for an item or an invite, in the page's language (the link comes from the server). */
+export function waText(kind, { title = "", course = "", url = "" }, lang = "en") {
+  const t = String(title || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  if (lang === "he") return kind === "invite" ? `הצטרפו ל${/^[A-Za-z0-9]/.test(course) ? "־" : ""}${course} ב־Stash: כל מה שהכיתה שומרת, במקום אחד. נפתח בדפדפן: ${url}`
+    : `${t ? t + " — " : ""}ראו מה הכיתה שמרה ב${/^[A-Za-z0-9]/.test(course) ? "־" : ""}${course}: ${url}`;
+  return kind === "invite" ? `Join ${course} on Stash: everything the class saves, in one place. Opens in the browser: ${url}`
+    : `${t ? t + " — " : ""}see what the class saved in ${course}: ${url}`;
+}
+
 export async function startLive(hub) {
   const { S, esc, ic, say, render, course, openPanel, closeAll, ME, store } = hub;
   const backend = new SupabaseBackend(SERVER);
@@ -92,7 +131,7 @@ export async function startLive(hub) {
     if (/slow down/i.test(m)) return "You’ve shared a lot in the last hour. Try again a bit later.";   // the limits are per hour, not per minute
     return m;
   };
-  const sig = c => [...c.items, ...c.files].map(i => `${i.id}|${JSON.stringify(i.stickers)}|${i.week}|${i.title}|${i.sending ? 1 : 0}`).join(",") + `#${c.people}`;
+  const sig = c => [...c.items, ...c.files].map(i => `${i.id}|${JSON.stringify(i.stickers)}|${i.week}|${i.title}|${i.sending ? 1 : 0}|${i.savedBy}|${i.copies ?? 1}`).join(",") + `#${c.people}`;
 
   function block(html) { S.liveBlock = () => { document.title = "Stash"; hub.$("#course").innerHTML = html; hub.$("#bottombar").style.display = "none"; }; render(); }
 
@@ -134,7 +173,9 @@ export async function startLive(hub) {
     if (!st) { st = { people: new Map(), lastSeen: null, mineStickers: new Map() }; spaces.set(c.id, st); }
     if (initial) { try { st.lastSeen = await backend.seen(c.id, true); } catch {} }
     if (!light || !st.loaded) { await syncMeta(c, st); light = false; }
+    const cur0 = backend.cursors.get(c.id);
     const res = await backend.catchUp(c.id, c.purged);
+    res.moved = backend.cursors.get(c.id) !== cur0;   // anything changed (a save counts too): "saved by N" is asked again
     if (light && res.arrivals.some(r => !st.people.has(r.added_by))) await syncMeta(c, st);
     return syncItems(c, st, res, initial, before, light);
   }
@@ -161,14 +202,32 @@ export async function startLive(hub) {
     const owner = members.find(p => p.role === "owner");
     c.owner = owner ? (owner.person_id === backend.me ? ME : owner.display_name) : "";
     c.weekTitles = Object.fromEntries([...titles]);
-    try { c.invite = (await backend.inviteCode(c.id))?.code || c.invite; } catch { /* a member who may not invite */ }
+    if (!st.invited) await loadInvite(c, st);
     st.loaded = true;
+  }
+
+  /** Your invite for this course: the personal link (joins through it are credited to you) and the class code to read
+   *  out. ch_invite without a channel only looks; the old invite_code when the server doesn't have the new API. */
+  async function loadInvite(c, st = spaces.get(c.id)) {
+    try {
+      const r = await backend.invite(c.id);
+      if (r?.status === "not_allowed") { c.mayInvite = false; }
+      else if (r) { c.invite = r.code || c.invite; c.inviteUrl = r.url || ""; c.inviteLink = r.link_code || ""; c.mayInvite = true; }
+      const s = await backend.inviteStats(c.id).catch(() => null);
+      if (s) c.joinedViaMe = s.joined_via_me || 0;
+    } catch (e) {
+      if (!e.missing) { if (st) st.invited = true; return; }
+      try { c.invite = (await backend.inviteCode(c.id))?.code || c.invite; } catch { /* a member who may not invite */ }
+    }
+    if (st) st.invited = true;
   }
 
   async function syncItems(c, st, res, initial, before, light) {
     const rows = [...res.materials.values()].filter(r => r.ready && !r.hidden && !r.deleted_at)
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-    const all = rows.map(r => itemFrom(r, { people: st.people, me: backend.me, lastSeen: st.lastSeen, mine: st.mineStickers.get(r.id) || [], ME, lang: hub.lang })).filter(Boolean);
+    if (!light || res.moved || st.groups === undefined) st.groups = await backend.itemGroups(c.id).catch(() => st.groups ?? null);
+    const all = foldCopies(rows.map(r => itemFrom(r, { people: st.people, me: backend.me, lastSeen: st.lastSeen, mine: st.mineStickers.get(r.id) || [], ME, lang: hub.lang })).filter(Boolean),
+                           st.groups, o => o.by);
 
     const weeks = all.map(i => i.week).filter(w => w != null);
     const weekNow = weeks.length ? Math.max(...weeks) : 1;
@@ -181,7 +240,8 @@ export async function startLive(hub) {
     const sending = c.items.filter(i => i.sending && i.live);
     for (const o of sending) { const m = all.find(x => x.cid === o.cid); if (m) { o.id = m.id; o.sending = false; } }   // the row got here before the upload call returned
     const stillSending = sending.filter(o => o.sending);
-    const keep = i => { const o = known.get(i.id); if (!o) return i; return Object.assign(o, { stickers: i.stickers, mine: light ? o.mine : i.mine, title: i.title, text: i.text, week: i.week, ago: i.ago, src: o.src || i.src, thumb: o.thumb || i.thumb, due: i.due, dueAt: i.dueAt, dueTitle: i.dueTitle, dueSort: i.dueSort, pinned: i.pinned }); };
+    const keep = i => { const o = known.get(i.id); if (!o) return i; return Object.assign(o, { stickers: i.stickers, mine: light ? o.mine : i.mine, title: i.title, text: i.text, week: i.week, ago: i.ago, src: o.src || i.src, thumb: o.thumb || i.thumb, due: i.due, dueAt: i.dueAt, dueTitle: i.dueTitle, dueSort: i.dueSort, pinned: i.pinned,
+      savedBy: i.savedBy, savedByMe: i.savedByMe || o.savedByMe, also: i.also, copies: i.copies, foldedIds: i.foldedIds }); };
     const arrivals = initial ? [] : all.filter(i => !known.has(i.id) && !sending.some(o => o.cid === i.cid));
     c.items = [...stillSending, ...all.filter(i => !i.pinned).map(keep)];
     c.files = all.filter(i => i.pinned).map(keep);
@@ -279,7 +339,15 @@ export async function startLive(hub) {
       } catch { /* no Realtime: no circles; everything else works */ }
     });
   }
-  hub.hooks.course = c => { followHere(c); followPokes(c); };
+  const opened = new Set();
+  const noteOpened = c => {
+    if (!c?.id || opened.has(c.id)) return; opened.add(c.id);
+    const day = new Date().toDateString(), seen = store.get("opened", {});
+    if (seen[c.id] === day) return;
+    store.set("opened", { ...Object.fromEntries(Object.entries(seen).filter(([, d]) => d === day)), [c.id]: day });
+    backend.track(c.id, "class_opened");
+  };
+  hub.hooks.course = c => { followHere(c); followPokes(c); noteOpened(c); };
   hub.hooks.showHere = () => followHere(S.view === "class" ? null : course());
   document.addEventListener("visibilitychange", () => { const c = S.view === "class" ? null : course(); followHere(c); followPokes(c); });
   addEventListener("pagehide", () => { here?.set(null); });
@@ -371,6 +439,7 @@ export async function startLive(hub) {
 
   const live = {
     send, sendWaiting,
+    backend,   // "Bring in your WhatsApp group" (import-ui.js) adds through the same calls
     setDue: (it, at, title) => backend.setDue(it.id, new Date(at).toISOString(), title),   // "Add to Essentials?" (essentials-ui.js)
     /** "Found 6 dates — add them?" → Add (dates-ui.js): the ticked rows, already in import_events' shape. */
     async importDates(c, events) { await backend.importEvents(c.id, events); c.events = await backend.calendar(c.id).catch(() => c.events); },
@@ -392,7 +461,32 @@ export async function startLive(hub) {
       try { await backend.remove(it.id); } catch (e) { say(`<span>${esc(failText(e))}</span>`, 4000); }
     },
     async report(id) { try { await backend.report(id, null); } catch { /* quiet */ } },
-    async newCode(c) { try { return (await backend.inviteCode(c.id, true))?.code || c.invite; } catch (e) { say(`<span>${esc(failText(e))}</span>`, 4000); return c.invite; } },
+    /** Save = keep it (counted on the server, and in "saved by N" for every copy). Quiet if the server says no. */
+    async keep(it) {
+      if (!it || it.savedByMe || it.sending) return;
+      it.savedByMe = true; it.savedBy = (it.savedBy || 1) + 1;
+      try { const r = await backend.saveItem(it.id, true); if (r?.status === "slow_down") { it.savedByMe = false; it.savedBy--; } }
+      catch { it.savedByMe = false; it.savedBy--; }
+    },
+    /** The WhatsApp message for one item: your item link (classmates land on it; joining through it credits you).
+     *  channel = "whatsapp" when the button is pressed (a content-free count); left out it only looks. */
+    async itemShare(it, c, channel) {
+      if (!it?.id || it.sending) return null;
+      const r = await backend.itemLink(it.id, channel).catch(() => null);
+      return r?.url ? waText("item", { title: it.kind === "note" ? String(it.text || "").split("\n")[0] : it.title, course: c?.name || "", url: r.url }, hub.lang) : null;
+    },
+    /** The WhatsApp invite: your personal link. channel = the button pressed (counted as invite_sent). */
+    async inviteShare(c, channel) {
+      if (channel) backend.invite(c.id, channel).catch(() => {});
+      if (!c.inviteUrl) await loadInvite(c);
+      return c.inviteUrl ? waText("invite", { course: c.name, url: c.inviteUrl }, hub.lang) : null;
+    },
+    loadInvite: c => loadInvite(c),
+    async newCode(c) {
+      try { const r = await backend.invite(c.id, undefined, true); if (r?.status === "slow_down") throw new Error("slow down"); c.inviteUrl = r?.url || c.inviteUrl; c.inviteLink = r?.link_code || c.inviteLink; return r?.code || c.invite; }
+      catch (e) { if (!e.missing) { say(`<span>${esc(failText(e))}</span>`, 4000); return c.invite; } }
+      try { return (await backend.inviteCode(c.id, true))?.code || c.invite; } catch (e) { say(`<span>${esc(failText(e))}</span>`, 4000); return c.invite; }
+    },
     async leave(c) {
       try { await backend.leave(c.id); } catch (e) { say(`<span>${esc(failText(e))}</span>`, 4000); return; }
       S.courses = S.courses.filter(x => x !== c); S.current = S.courses[0]?.id; closeAll(true); render();
@@ -496,23 +590,48 @@ export async function startLive(hub) {
       say(`<span>${esc(failText(e))}</span>`, 4000);
     }
   }
-  hub.hooks.openItem = it => { if (hub.shareSave() && it.filePath) prepare(it)?.catch(() => {}); };
+  hub.hooks.openItem = (it, panel) => {
+    if (hub.shareSave() && it.filePath) prepare(it)?.catch(() => {});
+    // WhatsApp: your item link replaces the page address as soon as the server answers (the tap itself is counted)
+    live.itemShare(it, it._c).then(text => {
+      const a = text && panel?.querySelector(`[data-act="wa-item"][data-id="${CSS.escape(it.id)}"]`);
+      if (a) a.href = `https://wa.me/?text=${encodeURIComponent(text)}`;
+    });
+  };
 
-  // ——— joining ———
+  // ——— joining (classhub/invite: ch_invite_preview + ch_join) ———
+  // A class code (6) or someone's personal / item link (8): the card says who invited you; joining credits them.
+  // Members who open an item link land on that item.
+  const query = id => { const q = new URLSearchParams(location.search), keep = new URLSearchParams();
+    for (const k of ["lang", "live", "backend"]) if (q.get(k)) keep.set(k, q.get(k));
+    keep.set("c", id); return "?" + keep.toString(); };
+  const joinWhy = { expired: "This invite has expired. Ask for a new one.", closed: "That course isn’t taking new people.",
+    full: "This course is full.", not_found: "That code doesn’t match a course. Check it and try again.", slow_down: "Too many tries. Wait a few minutes and try again." };
+  // The class privacy note (privacy-note.js): its styles once, then it sits on every join card.
+  if (!document.getElementById("pn-css")) { const st = document.createElement("style"); st.id = "pn-css"; st.textContent = NOTE_CSS; document.head.append(st); }
   async function lookup(raw) {
-    const code = String(raw || "").replace(/[^a-z0-9]/gi, "").toUpperCase();
+    const code = joinCodeOf(raw);
     let p = null;
-    try { p = await backend.preview(code); } catch (e) { say(`<span>${esc(failText(e))}</span>`, 5000); return; }
-    if (!p || p.status !== "ok") {
-      const why = { expired: "That code has expired. Ask for a new one.", closed: "That course isn’t taking new people.", invalid: "That code doesn’t match a course. Check it and try again." };
-      return openPanel(`${hub.head("Join a course")}<div class="p-body"><p style="margin:0;color:var(--ink2)">${esc(why[p?.status] || why.invalid)}</p></div>`, { w: 420, label: "Join a course" });
+    if (code) { try { p = await backend.invitePreview(code); } catch (e) { say(`<span>${esc(failText(e))}</span>`, 5000); return; } }
+    if (p?.already_member && p.space_id) {
+      if (!S.courses.some(x => x.id === p.space_id)) await refreshSpaces(false).catch(() => {});
+      S.current = p.space_id; closeAll(true); history.replaceState(null, "", query(p.space_id)); render();
+      if (p.item_id) setTimeout(() => hub.openItem?.(p.item_id), 0);
+      return;
     }
-    if (p.already_member) { const c = S.courses.find(x => x.invite === code); if (c) { S.current = c.id; closeAll(true); render(); } return; }
-    openPanel(`${hub.head(`Join ${esc(p.name)}?`)}<form data-live-join="${esc(code)}"><div class="p-body">
-      <p style="margin:0 0 14px;color:var(--ink2)">${esc(String(p.people ?? ""))} ${Number(p.people) === 1 ? "person" : "people"}${p.owner_name ? ` · started by ${esc(p.owner_name)}` : ""}${p.needs_approval ? " · the owner approves new people" : ""}</p>
+    if (!p || p.status !== "ok") {
+      return openPanel(`${hub.head("Join a course")}<div class="p-body"><p style="margin:0;color:var(--ink2)">${esc(joinWhy[p?.status] || joinWhy.not_found)}</p></div>`, { w: 420, label: "Join a course" });
+    }
+    // ch_invite_preview gives a rough size ("under 10", "10+", "50+", "200"); the old preview an exact count
+    const people = typeof p.people === "number" ? `${p.people} ${p.people === 1 ? "person" : "people"}` : p.people === "under 10" ? "Fewer than 10 people" : p.people ? `${p.people} people` : "";
+    openPanel(`${hub.head(`Join ${esc(p.name)}?`)}<form data-live-join="${esc(code)}" style="display:flex;flex-direction:column;flex:1 1 auto;min-height:0"><div class="p-body" style="min-height:0">
+      ${p.inviter ? `<p class="join-by" style="margin:0 0 6px;color:var(--ink)"><span>Invited by</span> <b><bdi>${esc(p.inviter)}</bdi></b></p>` : ""}
+      <p style="margin:0 0 14px;color:var(--ink2)">${[people && `<span>${esc(people)}</span>`, p.owner && `<span>Started by</span> <bdi>${esc(p.owner)}</bdi>`, p.needs_approval && "<span>The owner approves new people</span>"].filter(Boolean).join(" · ")}</p>
+      ${p.shared_item ? `<p style="margin:0 0 14px;color:var(--ink2)">Join to see what they shared.</p>` : ""}
       <div class="field" style="margin-top:0"><label for="f-name">Your name in this course</label><input class="input" id="f-name" name="name" maxlength="40" value="${esc(store.get("liveName", ""))}" autocomplete="given-name" autofocus required></div>
+      ${noteHtml(hub.lang)}
       <p class="live-err" role="alert" style="color:var(--ink2);font-size:13px;margin:10px 0 0"></p></div>
-      <div class="p-foot"><button class="btn quiet" type="button" data-act="close">Cancel</button><span class="grow"></span><button class="btn primary" type="submit">Join</button></div></form>`, { w: 420, label: `Join ${p.name}` });
+      <div class="p-foot"><button class="btn quiet" type="button" data-act="close">Cancel</button><span class="grow"></span><button class="btn primary" type="submit" data-agree="privacy-note"><span lang="${hub.lang === "he" ? "he" : "en"}">${esc(noteWords(hub.lang).join)}</span></button></div></form>`, { w: 420, label: `Join ${p.name}` });
   }
 
   document.addEventListener("submit", async e => {
@@ -522,17 +641,20 @@ export async function startLive(hub) {
     if (!name) return;
     const btn = hub.$('button[type="submit"]', f); btn.disabled = true;
     try {
-      const r = await backend.join(f.dataset.liveJoin, name);
-      const msg = { name_taken: "Someone in this course already uses that name. Try another.", too_many_tries: "Too many tries. Wait a few minutes and try again.",
-                    full: "This course is full.", blocked: "You can’t join this course.", expired: "That code has expired.", invalid: "That code doesn’t match a course." };
-      if (r?.status === "joined" || r?.status === "requested") {
+      const r = await backend.joinBy(f.dataset.liveJoin, name, new URLSearchParams(location.search).get("via") === "qr" ? "qr" : "link");
+      const msg = { name_taken: "Someone in this course already uses that name. Try another.", bad_name: "Pick another name.", slow_down: "Too many tries. Wait a few minutes and try again.",
+                    full: "This course is full.", blocked: "You can’t join this course.", expired: "That code has expired.", closed: "That course isn’t taking new people.", not_found: "That code doesn’t match a course." };
+      if (r?.status === "joined" || r?.status === "already" || r?.status === "waiting") {
         store.set("liveName", name);
         if (store.get("profileHint", "") !== "done") store.set("profileHint", "show");   // "Make it yours · Profile", once
-        if (r.status === "requested") { closeAll(); say(`<span>${ic("check", "s")}</span><span>Asked to join. You’ll be in once the owner says yes.</span>`, 6000); return; }
+        if (r.status === "waiting") { closeAll(); say(`<span>${ic("check", "s")}</span><span>Asked to join. You’ll be in once the owner says yes.</span>`, 6000); return; }
         await refreshSpaces(false);
-        S.current = r.space_id; store.set("course", S.current); S.welcome = true;
-        const keepLang = new URLSearchParams(location.search).get("lang");   // a ?lang=he invite stays Hebrew after joining
-        closeAll(true); history.replaceState(null, "", `?c=${S.current}${keepLang ? "&lang=" + encodeURIComponent(keepLang) : ""}`); render(); return;
+        S.current = r.space_id; store.set("course", S.current); S.welcome = r.status === "joined";
+        closeAll(true); history.replaceState(null, "", query(S.current)); render();
+        // joined through an item link: show that item
+        const p = await backend.invitePreview(f.dataset.liveJoin).catch(() => null);
+        if (p?.item_id) hub.openItem?.(p.item_id);
+        return;
       }
       err.textContent = msg[r?.status] || "Something went wrong. Try again."; btn.disabled = false;
     } catch (ex) { err.textContent = failText(ex); btn.disabled = false; }
@@ -548,7 +670,7 @@ export async function startLive(hub) {
     if (store.get("profileHint", "") !== "done") store.set("profileHint", "show");
     await refreshSpaces(false);
     S.current = id; store.set("course", id); S.welcome = true;
-    closeAll(true); history.replaceState(null, "", `?c=${id}`); render();
+    closeAll(true); history.replaceState(null, "", query(id)); render();
   };
 
   hub.live = live;

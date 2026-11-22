@@ -4,13 +4,12 @@
    an inline title where the page is a live stream, sheets with a grabber, the primary action in thumb reach.
    On a real phone (≤ 500 px wide) the drawn frame, status bar, Safari bar and keyboard disappear and env() insets apply. */
 
-@font-face { font-family: "Stash Hebrew"; src: url("../hub/vendor/fonts/heebo-hebrew-wght-5.3.0.woff2") format("woff2");
-  font-weight: 100 900; font-display: swap; unicode-range: U+0590-05FF, U+FB1D-FB4F; }
+/* Hebrew letters: Rubik (from hub/tokens.css), first in the font stacks so every device draws it. */
 
 :root {
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Stash Hebrew", Inter, system-ui, sans-serif;
-  --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Stash Hebrew", "Inter Display", Inter, system-ui, sans-serif;
-  --serif: ui-serif, "New York", "Iowan Old Style", Charter, "Bitstream Charter", "Stash Hebrew", Georgia, serif;
+  --font: "Stash Hebrew", -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif;
+  --display: "Stash Hebrew", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter Display", Inter, system-ui, sans-serif;
+  --serif: "Stash Hebrew", ui-serif, "New York", "Iowan Old Style", Charter, "Bitstream Charter", Georgia, serif;
 
   --s-hair: 2px; --s-xs: 4px; --s-s: 8px; --s-m: 12px; --s-l: 16px; --s-xl: 24px; --s-xxl: 32px; --s-xxxl: 48px;
   --r-xs: 6px; --r-s: 8px; --r-m: 12px; --r-l: 16px; --r-xl: 24px;

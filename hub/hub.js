@@ -78,6 +78,9 @@ const heWhen = x => String(x).replace(/\b(\d+ (?:h|min)) ago\b/g, "$1") /* "3 h 
   .replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})\b/g, (_, m, d) => `${d}.${HE_MONTH[m]}`)
   .replace(/\b(\d+) min\b/g, (_, n) => n === "1" ? "לפני דקה" : `לפני ${n} דק׳`).replace(/\bjust now\b/, "עכשיו").replace(/\b(\d+) h\b/g, (_, n) => n === "1" ? "לפני שעה" : n === "2" ? "לפני שעתיים" : `לפני ${n} שעות`).replace(/\bWeek (\d+)\b/g, "שבוע $1").replace(/\b(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sun|Mon|Tue|Wed|Thu|Fri|Sat|today|now|Nov|Oct|Dec)\b/g, d => HE_DAYS[d]);
 const HE_EXACT = {
+  "Bring in your WhatsApp group":"ייבוא קבוצת ה־WhatsApp", "Invited by":"הוזמנתם על ידי", "Started by":"נפתח על ידי", "The owner approves new people":"פותחי הקורס מאשרים כל הצטרפות", "Fewer than 10 people":"פחות מ־10 אנשים",
+  "Join to see what they shared.":"מצטרפים כדי לראות מה ששיתפו.", "This invite has expired. Ask for a new one.":"תוקף ההזמנה פג. אפשר לבקש הזמנה חדשה.", "Pick another name.":"אפשר לבחור שם אחר.",
+  "1 person joined through your link":"אדם אחד הצטרף דרך הקישור שלכם", "Your own link: people who join through it count as yours":"הקישור האישי שלכם: מי שמצטרף דרכו נספר אצלכם",
   "Profile":"פרופיל", "Make it yours ·":"התאמה אישית ·", "Don’t show again":"לא להציג שוב", "Your profile":"הפרופיל שלי", "You · your profile":"אני · הפרופיל שלי", "Owner · Profile":"פותחי הקורס · פרופיל",
   "Join a course":"הצטרפות לקורס", "Join or start a course":"הצטרפות או פתיחת קורס", "Prototype states":"מצבי אב־טיפוס", "Course files":"קבצי הקורס", "This week":"השבוע", "Earlier":"קודם",
   "All":"הכול", "Lectures":"הרצאות", "Tutorials":"תרגולים", "Homework":"תרגילי בית", "Exams":"מבחנים", "Show":"הצגה", "Undo":"ביטול",
@@ -158,6 +161,7 @@ Object.assign(HE_EXACT, {
   "Turn on":"הפעלה", "Install":"התקנה", "Reload":"רענון", "A new version is ready":"גרסה חדשה מוכנה", "A course helper will look at it. If three people report it, it's hidden until then.":"מישהו מצוות הקורס יבדוק. אם שלושה אנשים ידווחו, זה יוסתר עד הבדיקה.",
 });
 const HE_RE = [
+  [/^([\d,]+)\+ people$/, "$1+ אנשים"], [/^([\d,]+) people joined through your link$/, "$1 אנשים הצטרפו דרך הקישור שלכם"],
   [/^ · paste or drop anything here — it lands on the desk for (.+)\.$/, (_, who) => ` · אפשר להדביק או לגרור לכאן — זה נוחת על השולחן ${who === "everyone you invite" ? "לכל מי שיוזמן" : "ל־" + who.replace(/^([\d,]+) people$/, "$1 אנשים")}.`],
   [/^Cover (\d+)$/, "כריכה $1"], [/^Nothing in (Lectures|Tutorials|Homework|Exams) this week yet\.$/, (_, sec) => `עוד אין ${HE_EXACT[sec]} השבוע.`],
   [/^(Lectures|Tutorials|Homework|Exams|Course files) · (.+)$/, (_, sec, rest) => `${HE_EXACT[sec]} · ${heWhen(rest)}`],
@@ -285,11 +289,11 @@ function algorithms() {
             m({ kind:"pdf", title:"Formula sheet.pdf", meta:"PDF · 92 KB", by:"Dana", ago:"Week 3" }),
             m({ kind:"link", title:"Course page — Moodle", dom:"moodle.northfield.example", url:"https://moodle.northfield.example/course/2041", by:"Maya", ago:"Week 1" }) ],
     items:[
-      m({ week:6, kind:"photo", pic:"board-dijkstra", title:"Dijkstra on the board", by:"Omer", ago:"1 h", isNew:true, stickers:{1:9,2:3}, section:"Lectures", ocr:"shortest path from A: relax every edge out of the closest unvisited node" }),
+      m({ week:6, kind:"photo", pic:"board-dijkstra", title:"Dijkstra on the board", by:"Omer", ago:"1 h", isNew:true, stickers:{1:9,2:3}, savedBy:7, section:"Lectures", ocr:"shortest path from A: relax every edge out of the closest unvisited node" }),
       m({ week:6, kind:"link", title:"Dijkstra’s algorithm, step by step", dom:"visualgo.net", url:"https://visualgo.net/en/sssp", by:"Dana", ago:"Wed", isNew:true, stickers:{4:5}, pic:"link-graph", section:"Lectures" }),
       m({ week:6, kind:"photo", pic:"slide-relax", title:"Slide 23 — relaxation", by:"Noam", ago:"Wed", isNew:true, section:"Lectures", ocr:"Relaxation: if d[u] + w(u,v) < d[v] then d[v] = d[u] + w(u,v)" }),
       m({ week:6, kind:"note", text:"Exam on Nov 12, room 204, 9:00. One handwritten page of notes allowed (both sides).", by:"Maya", ago:"Tue", stickers:{2:14,1:6}, section:"Exams", due:"Thu 12 Nov · 9:00", dueTitle:"Exam", dueSort:20 }),
-      m({ week:6, kind:"pdf", title:"Lecture 11 — Shortest paths.pdf", meta:"PDF · 34 pages · 2.4 MB", by:"Maya", ago:"Mon", stickers:{1:11}, section:"Lectures", also:["Dana"], ocr:"Dijkstra's algorithm. Negative edges break the greedy choice — use Bellman–Ford. Running time O((V+E) log V) with a binary heap." }),
+      m({ week:6, kind:"pdf", title:"Lecture 11 — Shortest paths.pdf", meta:"PDF · 34 pages · 2.4 MB", by:"Maya", ago:"Mon", stickers:{1:11}, savedBy:12, section:"Lectures", also:["Dana"], ocr:"Dijkstra's algorithm. Negative edges break the greedy choice — use Bellman–Ford. Running time O((V+E) log V) with a binary heap." }),
       m({ week:6, kind:"pdf", title:"Homework 4.pdf", meta:"PDF · 3 pages · 210 KB", by:"Maya", ago:"Mon", section:"Homework", due:"Sun · 23:59", dueTitle:"Homework 4", dueSort:3 }),
       m({ week:6, kind:"note", text:"Tutorial 6: we did Dijkstra by hand on the graph from the board. Bring the exercise sheet on Thursday.", by:"Dana", ago:"Mon", section:"Tutorials", stickers:{2:4} }),
     ],
@@ -550,6 +554,8 @@ function render() {
           ${sections.length >= 2 ? `<span class="seg" role="tablist" aria-label="Show">${["All", ...["Lectures","Tutorials","Homework","Exams"].filter(x => sections.includes(x))].map(x => `<button role="tab" data-act="section" data-s="${x}" aria-selected="${x === S.section}">${x}</button>`).join("")}</span>` : ""}</div>
         ${c.liveNow && S.state !== "removed" && S.state !== "deleted" ? `<div class="live" role="note"><span class="dotl" aria-hidden="true"></span><span><b>${esc(c.liveNow.what)}</b> is on now <span class="k">· <bdi>${esc(lang === "he" ? c.liveNow.where.replace(/^Room\b/, "חדר").replace(/^Hall\b/, "אולם") : c.liveNow.where)}</bdi> · ${lang === "he" ? "עד" : "until"} ${esc(c.liveNow.until)}</span></span><span class="grow"></span>
           <button class="btn primary" data-act="quick" data-q="photo" data-section="${esc(c.liveNow.section)}">${ic("photo","s")}<span>Photo of the board</span></button></div>` : ""}
+        ${hooks.classDatesCard?.(c) ?? ""}${hooks.guideCard?.(c, essentialsOf(c)) ?? ""}${hooks.weeklyCard?.(c) ?? ""}
+        ${hooks.requestsCard?.(c) ?? ""}
         <div class="info"><div class="status" id="status" role="status" aria-live="polite"></div></div>
         <div class="grid" id="grid-now" data-week="${c.week}">${(shelf ? weekNow.slice(0, S.shelfLim = S.shelfFor === c.id ? Math.max(SHELF_PAGE, S.shelfLim || 0) : (S.shelfFor = c.id, SHELF_PAGE)) : weekNow).map(sheet).join("") || `<p style="grid-column:1/-1;margin:0;color:var(--ink2)">${S.q ? `Nothing matches “${esc(S.q)}” this week.` : `Nothing in ${esc(S.section)} this week yet.`}</p>`}</div>
         ${shelf && weekNow.length > S.shelfLim ? `<div id="shelf-more" aria-hidden="true"></div>` : ""}
@@ -598,7 +604,8 @@ function essRows(c) { // what Essentials.pick reads, in the server's row shapes
       ends_at: e.ends_at ?? null, all_day: !!e.all_day, location: e.location ?? where[0] ?? null, repeat_until: e.repeat_until ?? null }; }).filter(Boolean);
   return { materials, events, lessons: c.lessons || [] };
 }
-function essentialsOf(c, now = new Date()) { if (!CORE?.Essentials) return []; try { return CORE.Essentials.pick(essRows(c), now, tzHere()); } catch { return []; } }
+function essentialsOf(c, now = new Date()) { if (!CORE?.Essentials) return []; try { const own = hooks.datesOwn?.(c);   // the dates card (classdates-ui.js) shows exams + due dates itself
+  return CORE.Essentials.pick(essRows(c), now, tzHere()).filter(e => !own || e.slot === "class"); } catch { return []; } }
 /* "Thu 12 Nov · 09:00" / Israeli "יום ה׳ 12.11 · 09:00" (24-hour in both) */
 const dueWords = (d, allDay) => (lang === "he" ? `${d.toLocaleDateString("he", { weekday: "short" })} ${d.getDate()}.${d.getMonth() + 1}` : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }))
   + (allDay ? "" : " · " + d.toLocaleTimeString(lang === "he" ? "he" : "en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }));
@@ -678,8 +685,9 @@ function renderFolio(c, isEmpty, gone = "") {
     <header class="fcover">
       <h1 id="course-name"><button class="fname" data-act="switcher" aria-haspopup="dialog">${esc(c.name)}${ic("down","s")}</button></h1>
       <div class="fsubline">${sub ? `<span class="sub">${esc(sub)}</span>` : ""}<span class="here-slot" id="here-slot">${presenceInner(c)}</span></div>
+      ${isEmpty ? "" : semesterStrip(c)}
       ${moment ? `<p class="moment">${moment}</p>` : ""}</header>
-    ${gone}${essHTML}${ask}${hooks.datesCard?.(c, ess) ?? ""}${profHint()}
+    ${gone}${essHTML}${ask}${(S.datesAsk?.c === c.id ? "" : hooks.classDatesCard?.(c)) || (hooks.datesCard?.(c, ess) ?? "")}${hooks.guideCard?.(c, ess) ?? ""}${hooks.weeklyCard?.(c) ?? ""}${hooks.requestsCard?.(c) ?? ""}${profHint()}
     <div class="status" id="status" role="status" aria-live="polite"></div>
     ${isEmpty ? emptyCourse(c) : `
     ${board.length ? `<section class="fsec board" aria-labelledby="h-board"><h2 class="fh" id="h-board">${lang === "he" ? "הלוח של היום" : "Today’s board"}</h2>
@@ -688,7 +696,7 @@ function renderFolio(c, isEmpty, gone = "") {
       <div class="newrow">${nNew.slice(0, 4).map(sheet).join("")}</div></section>` : ""}
     <section class="fsec" aria-label="${esc(c.name)}">
       ${earlier.length ? `<div class="ftabs" role="tablist">${[["week", t("thisWeek")], ["earlier", t("earlier")]].map(([k, w]) => `<button role="tab" data-act="shelf-tab" data-tab="${k}" aria-selected="${k === tab}">${w}</button>`).join("")}</div>` : `<h2 class="fh">${t("thisWeek")}</h2>`}
-      <div class="grid" id="grid-now" data-week="${c.week}">${list.slice(0, S.shelfLim).map(sheet).join("") || `<p class="empty-line">${lang === "he" ? "עוד אין כלום השבוע." : "Nothing this week yet."}</p>`}</div>
+      <div class="grid" id="grid-now" data-week="${c.week}">${shelfTiles(c, list.slice(0, S.shelfLim)) || `<p class="empty-line">${lang === "he" ? "עוד אין כלום השבוע." : "Nothing this week yet."}</p>`}</div>
       ${list.length > S.shelfLim ? `<div id="shelf-more" aria-hidden="true"></div>` : ""}</section>`}
   </div>`;
   $("#foot").innerHTML = "";
@@ -698,15 +706,15 @@ function renderFolio(c, isEmpty, gone = "") {
     : `<button class="btn primary wide" data-act="add">${ic("plus","s")}<span>${t("addOne")}</span></button>`;
   bar.className = "bottombar" + (live ? " during" : ""); bar.style.display = isEmpty || gone ? "none" : "";
   renderStatus(); observeTitle();
-  shelfMore(list);
+  shelfMore(list, c);
 }
 const SHELF_PAGE = 24; // the phone shelf draws 24 tiles, then 24 more as you near the end (500 things stay light)
 let shelfObs = null;
-function shelfMore(list) {
+function shelfMore(list, c = null) {
   shelfObs?.disconnect(); const end = $("#shelf-more"); if (!end) return;
   shelfObs = new IntersectionObserver(es => { if (!es.some(e => e.isIntersecting)) return;
     const g = $("#grid-now"), next = list.slice(S.shelfLim, S.shelfLim + SHELF_PAGE); S.shelfLim += next.length;
-    g?.insertAdjacentHTML("beforeend", next.map(sheet).join(""));
+    g?.insertAdjacentHTML("beforeend", c ? shelfTiles(c, next, list[S.shelfLim - next.length - 1]?.week ?? c.week) : next.map(sheet).join(""));
     if (S.shelfLim >= list.length) { shelfObs.disconnect(); end.remove(); } }, { rootMargin: "600px 0px" });
   shelfObs.observe(end);
 }
@@ -847,17 +855,34 @@ function sheet(it) {
       <div class="body">${it.kind === "photo" ? `<div class="ghost-photo"></div>` : `<div class="ghost-page"></div><div class="ghost-t" dir="auto">${esc(it.title)}</div>`}</div>
       <span class="bar"><i style="transform:scaleX(${it.uploading})"></i></span>
       <div class="label"><span class="who"><bdi>${esc(it.by)}</bdi> · ${pct}%</span></div></div>`; }
-  return `<div class="sheet ${file ? "file" : ""} ${it.sending ? "sending" : ""}" data-open="${it.id}" data-id="${it.id}" ${it.sending ? "" : 'draggable="true"'}>
+  return `<div class="sheet ${file ? "file" : ""} ${it.sending ? "sending" : ""}" data-open="${it.id}" data-id="${it.id}"${weekTone(it.week)} ${it.sending ? "" : 'draggable="true"'}>
     <button class="press" data-open="${it.id}" aria-label="${esc(accName(it))}"></button>
     ${it.isNew ? `<span class="newtab" aria-hidden="true"></span>` : ""}
     ${body(it)}
     <b class="cap" aria-hidden="true">${it.isNew ? `<i class="newtab"></i>` : ""}<span dir="auto">${esc(tileCap(it))}</span></b>
     ${it.sending && S.online ? `<span class="bar"><i></i></span>` : ""}
-    <div class="label">${!it.sending && dueSoon(it) ? `<span class="due">${lang === "he" ? `להגשה ${esc(heWhen(it.due.split(" · ")[0]))}` : `Due ${esc(it.due.split(" · ")[0])}`}</span>` : ""}<span class="who">${it.sending ? t(S.online ? "Sending…" : "Waiting to send") : `<bdi>${esc(it.by)}</bdi>${it.also?.length ? ` + <bdi>${esc(it.also[0])}</bdi>` : ""}${dueSoon(it) ? "" : ` · ${esc(it.ago)}`}`}</span><span class="grow"></span>${stickerStack(it)}</div>
+    <div class="label">${!it.sending && dueSoon(it) ? `<span class="due">${lang === "he" ? `להגשה ${esc(heWhen(it.due.split(" · ")[0]))}` : `Due ${esc(it.due.split(" · ")[0])}`}</span>` : ""}<span class="who">${it.sending ? t(S.online ? "Sending…" : "Waiting to send") : `<bdi>${esc(it.by)}</bdi>${it.also?.length ? ` + <bdi>${esc(it.also[0])}</bdi>` : ""}${dueSoon(it) ? "" : ` · ${esc(it.ago)}`}`}</span><span class="grow"></span>${it.savedBy >= 2 && !it.sending ? `<span class="saved-n" role="img" aria-label="Saved by ${it.savedBy} people">${ic("save","s")}${it.savedBy}</span>` : ""}${stickerStack(it)}</div>
     ${it.sending ? "" : `<div class="quick">${it.kind === "note" || it.kind === "link"
       ? `<button class="qbtn" data-act="qcopy" data-id="${it.id}" aria-label="${it.kind === "link" ? "Copy link" : "Copy"}" title="${it.kind === "link" ? "Copy link" : "Copy"}">${ic("copy","s")}</button>`
       : `<button class="qbtn" data-act="qsave" data-id="${it.id}" aria-label="Save" title="Save">${ic("save","s")}</button>`}<button class="react-btn" data-act="tray" data-id="${it.id}" aria-label="Add a sticker" title="Sticker" aria-haspopup="true" aria-expanded="false">${ic("sticker","s")}</button></div>`}
   </div>`;
+}
+/* One colour per week (the desk's language, classhub/design/desk-round3b-2026-11-22): week 1 coral, 2 butter, 3 sky, 4 coral…
+   The phone styles (index.html, "Shelf") paint a card's paper tab, its week heading and the semester strip from it. */
+const toneOf = w => w > 0 ? ((w - 1) % 3) + 1 : 0;
+const weekTone = w => toneOf(w) ? ` data-wc="${toneOf(w)}"` : "";
+/* The phone's list, with a heading wherever the week changes ("Week 5 · Graphs"); `prev` = the week of the tile before. */
+function shelfTiles(c, list, prev = undefined) {
+  const weeks = new Set(list.map(i => i.week ?? c.week)); let out = "";
+  for (const it of list) { const w = it.week ?? c.week;
+    if ((weeks.size > 1 || prev !== undefined) && w !== prev) out += `<h3 class="wkhead"${weekTone(w)}><span class="wkn">${t("week")} ${w}</span>${c.weekTitles?.[w] ? `<span class="wkt" dir="auto">${esc(c.weekTitles[w])}</span>` : ""}</h3>`;
+    prev = w; out += sheet(it); }
+  return out;
+}
+/* The semester at a glance under the course name: one short bar per week in its colour, this week taller. */
+function semesterStrip(c) {
+  const now = Math.max(1, c.week || 1), all = Math.max(13, now);
+  return `<div class="semline"><span class="sem-bars" aria-hidden="true">${Array.from({ length: all }, (_, i) => `<i${weekTone(i + 1)} class="${i + 1 < now ? "past" : i + 1 === now ? "now" : ""}"></i>`).join("")}</span><span class="sem-w">${t("week")} ${now}</span></div>`;
 }
 const tileCap = it => it.kind === "link" ? String(it.dom || "").replace(/^www\./, "") : it.kind === "note" ? String(it.text || "").split("\n")[0].slice(0, 80) : capOf(it);
 const capOf = it => it.kind === "note" ? "" : String(it.title || it.dom || "").replace(/\.(pdf|docx?|pptx?|key)$/i, "");
@@ -1101,10 +1126,10 @@ function openItem(id, from, dir = 0) {
     <div class="lift-stage"><div class="bigsheet">${media}<div class="stuck" role="group" aria-label="Stickers">${STICKERS.map(s => stButton(it, s)).join("")}</div></div>
       <aside class="tag"><button class="close" data-act="close" aria-label="Close">${ic("x","s")}</button>
         <div class="from"><span class="ini" aria-hidden="true">${esc((it.by || "?")[0])}</span><div><b><bdi>${esc(it.by)}</bdi></b><small>put this down ${esc(it.ago === "now" ? "just now" : it.ago + (/^\d/.test(it.ago) ? " ago" : ""))}</small></div></div>
-        <p class="where"><b>${esc(where)}</b>${it.meta && it.kind !== "pdf" ? `<br>${esc(it.meta)}` : ""}${it.also?.length ? `<br>Also added by <bdi>${esc(it.also.join(", "))}</bdi>` : ""}${it.orig ? `<br>Was ${esc(it.orig)}` : ""}${dueSoon(it) ? `<br><span class="due" style="color:var(--ink);padding:1px 6px;border-radius:6px;background:color-mix(in srgb, var(--butter-muted) 42%, var(--sheet))">Due ${esc(it.due)}</span>` : ""}${LIVE ? "" : `<br>Saved by ${saves} people`}</p>
+        <p class="where"><b>${esc(where)}</b>${it.meta && it.kind !== "pdf" ? `<br>${esc(it.meta)}` : ""}${it.also?.length ? `<br>Also added by <bdi>${esc(it.also.slice(0, 3).join(", "))}</bdi>${it.also.length > 3 ? ` and ${it.also.length - 3} others` : ""}` : ""}${it.orig ? `<br>Was ${esc(it.orig)}` : ""}${dueSoon(it) ? `<br><span class="due" style="color:var(--ink);padding:1px 6px;border-radius:6px;background:color-mix(in srgb, var(--butter-muted) 42%, var(--sheet))">Due ${esc(it.due)}</span>` : ""}${LIVE ? (it.savedBy >= 2 ? `<br>Saved by ${it.savedBy} people` : "") : `<br>Saved by ${saves} people`}</p>
         <div class="acts">${primary}</div>
         <div class="pass-to" hidden role="group" aria-label="Pass to"></div>
-        <div class="more-acts">${c && c.here ? `<button class="btn tile" data-act="pass-menu" data-id="${it.id}" aria-expanded="false">${ic("people","s")}<span>Pass to…</span></button>` : ""}<a class="btn tile" href="https://wa.me/?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener noreferrer">${ic("chat","s")}<span>WhatsApp</span></a>
+        <div class="more-acts">${c && c.here ? `<button class="btn tile" data-act="pass-menu" data-id="${it.id}" aria-expanded="false">${ic("people","s")}<span>Pass to…</span></button>` : ""}${waBtn(it, waText, "btn tile")}
           ${it.kind === "note" ? "" : `<a class="btn tile" href="nearby/?material=${encodeURIComponent(it.title)}&url=${encodeURIComponent(it.url || share)}">${ic("nearby","s")}<span>Nearby</span></a>`}
           ${isOwn(it) ? `<button class="btn quiet report" data-act="delete" data-id="${it.id}">Delete</button>` : `<button class="btn quiet report" data-act="report" data-id="${it.id}">Report</button>`}</div>
       </aside></div>`, { w: 880, label: title, from, cls: "lift" });
@@ -1129,6 +1154,7 @@ function openItemPhone(it, title, share, waText) { // the phone: the thing itsel
     : `<div class="pv-note" dir="auto">${esc(it.text)}</div>`;
   const when = it.ago === "now" ? "just now" : it.ago + (/^\d/.test(it.ago) ? " ago" : "");
   const sub = [`<bdi>${esc(it.by)}</bdi>`, esc(when), it.kind === "pdf" && it.meta ? esc(it.meta.replace(/^PDF · /, "")) : it.kind === "link" ? `<bdi dir="ltr">${esc(it.dom || "")}</bdi>` : ""].filter(Boolean).join(" · ");
+  const saved = savedLine(it);
   const acts = it.kind === "pdf" ? `<button class="btn" data-act="save" data-id="${it.id}">${saveWord(it)}</button><button class="btn primary" data-act="fake-open">${t("open")}</button>`
     : it.kind === "photo" ? `<button class="btn primary" data-act="save" data-id="${it.id}">${saveWord(it)}</button>`
     : it.kind === "link" ? `<button class="btn" data-act="copy" data-text="${esc(it.url)}">${t("copy")}</button><a class="btn primary" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">${t("open")}</a>`
@@ -1137,12 +1163,24 @@ function openItemPhone(it, title, share, waText) { // the phone: the thing itsel
       <button class="close" data-act="share-item" data-id="${it.id}" data-url="${esc(it.url || share)}" data-wa="${esc(waText)}" aria-label="Share">${ic("share","s")}</button></div>
     <h2 class="vh" id="lift-h" tabindex="-1" autofocus>${esc(title)}</h2>
     <div class="lift-stage pv-stage">${media ? `<div class="pv-media pv-${it.kind}">${media}</div>` : ""}
-      <div class="pv-meta">${it.kind === "note" ? "" : `<h3 dir="auto">${esc(capOf(it) || it.title)}</h3>`}<p>${sub}</p>
-        <div class="pv-row">${thanksBtn(it)}<span class="grow"></span>${isOwn(it) ? `<button class="linkbtn quiet-link" data-act="delete" data-id="${it.id}">Delete</button>` : `<button class="linkbtn quiet-link" data-act="report" data-id="${it.id}">Report</button>`}</div></div></div>
+      <div class="pv-meta">${it.kind === "note" ? "" : `<h3 dir="auto">${esc(capOf(it) || it.title)}</h3>`}<p>${sub}</p>${saved ? `<p class="pv-saved">${saved}</p>` : ""}
+        <div class="pv-row">${thanksBtn(it)}${waBtn(it, waText, "wa-chip")}<span class="grow"></span>${isOwn(it) ? `<button class="linkbtn quiet-link" data-act="delete" data-id="${it.id}">Delete</button>` : `<button class="linkbtn quiet-link" data-act="report" data-id="${it.id}">Report</button>`}</div></div></div>
     <div class="pv-acts ${acts.split("</").length > 2 ? "two" : ""}">${acts}</div>`, { w: 560, label: title, cls: "lift pv" });
   p.dataset.item = it.id; p.setAttribute("aria-labelledby", "lift-h");
   $$(`.sheet[data-id="${it.id}"] .newtab`).forEach(x => x.remove()); renderStatus();
   hooks.openItem?.(it, p);
+}
+/* Share to WhatsApp, on every item (build 1). Live: the link becomes your item link once the server answers (live.js
+   itemShare: classmates land on the item, others see the join card, joins credit you); a tap is counted, content-free. */
+function waBtn(it, text, cls) {
+  return `<a class="${cls}" data-act="wa-item" data-id="${it.id}" href="https://wa.me/?text=${encodeURIComponent(text)}" target="_blank" rel="noopener noreferrer">${ic("chat","s")}<span>WhatsApp</span></a>`;
+}
+/* "Saved by N" (people who added a copy or saved it, copies folded into one); "Also added by" the other adders. */
+function savedLine(it) {
+  const parts = [];
+  if (it.savedBy >= 2) parts.push(`<span>Saved by ${it.savedBy} people</span>`);
+  if (it.also?.length) parts.push(`<span>Also added by </span><bdi>${esc(it.also.slice(0, 3).join(", "))}</bdi>${it.also.length > 3 ? `<span> and ${it.also.length - 3} others</span>` : ""}`);
+  return parts.join(" · ");
 }
 function thanksBtn(it) { // the phone keeps one sticker: Thanks
   const on = it.mine.includes(1), n = it.stickers[1] || 0;
@@ -1193,7 +1231,7 @@ function openMenu(btn) {
   closeMenu();
   const c = course(); const mu = document.createElement("div"); mu.className = "menu"; mu.setAttribute("role", "menu");
   mu.innerHTML = c ? `${phone() ? `<button role="menuitem" data-act="invite">${ic("plus","s")}${t("invitePeople")}</button>
-    <button role="menuitem" data-act="course-info">${ic("note","s")}${t("info")}</button>` : ""}${hub.dates ? `<button role="menuitem" data-act="dates">${ic("cal","s")}${lang === "he" ? "הוספת תאריכים…" : "Add dates…"}</button>` : ""}<button role="menuitem" data-act="people">${ic("people","s")}People in this course</button>
+    <button role="menuitem" data-act="course-info">${ic("note","s")}${t("info")}</button>` : ""}${hub.dates ? `<button role="menuitem" data-act="dates">${ic("cal","s")}${lang === "he" ? "הוספת תאריכים…" : "Add dates…"}</button>` : ""}${hub.chatImport?.canImport(c) ? `<button role="menuitem" data-act="chat-import">${ic("down","s")}${lang === "he" ? "ייבוא קבוצת ה־WhatsApp…" : "Bring in your WhatsApp group…"}</button>` : ""}${hub.examGuide ? `<button role="menuitem" data-act="exam-guide">${ic("file","s")}${lang === "he" ? "מדריך למבחן" : "Exam guide"}</button>` : ""}${hub.weekly?.canSend(c) ? `<button role="menuitem" data-act="weekly">${ic("chat","s")}${lang === "he" ? "הטקסט השבועי ל־WhatsApp…" : "This week’s text for WhatsApp…"}</button>` : ""}<button role="menuitem" data-act="people">${ic("people","s")}People in this course</button>
     ${phone() ? "" : `<button role="menuitem" data-act="covers">${ic("cover","s")}Change the cover</button>`}
     <button role="menuitemcheckbox" data-act="reminders" aria-checked="${remindersOn(c)}">${ic("bell","s")}${t("reminders")}<span class="chk" aria-hidden="true">${remindersOn(c) ? (lang === "he" ? "פועל" : "On") : (lang === "he" ? "כבוי" : "Off")}</span></button>
     <button role="menuitemcheckbox" data-act="show-here" aria-checked="${showHere()}">${ic("people","s")}${t("showHere")}<span class="chk" aria-hidden="true">${showHere() ? (lang === "he" ? "פועל" : "On") : (lang === "he" ? "כבוי" : "Off")}</span></button>
@@ -1351,8 +1389,9 @@ addEventListener("paste", e => {
 /* ============ other sheets ============ */
 const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // same as core.js InviteCode.alphabet
 function newCode() { const r = crypto.getRandomValues(new Uint8Array(6)); return [...r].map(b => INVITE_ALPHABET[b % INVITE_ALPHABET.length]).join(""); } // always 6 letters/digits from the invite alphabet (QA-14; the server makes the real ones)
-function openInvite(from, which = "code") {
+function openInvite(from, which = phone() ? "link" : "code") { // the phone opens on the link: it goes to the WhatsApp group
   const c = S.view === "class" ? theClass() : course(); const code = c.invite.slice(0, 3) + "‑" + c.invite.slice(3);
+  if (LIVE && !c.inviteUrl && hub.live?.loadInvite) hub.live.loadInvite(c).then(() => { const b = $("#inv-body"), k = $('[data-act="inv"][aria-pressed="true"]')?.dataset.k; if (b && k) { b.innerHTML = invBody(k, c, c.invite.slice(0, 3) + "‑" + c.invite.slice(3)); invFoot(c); } });
   openPanel(`${head(lang === "he" ? t("bring") : `Invite people to ${esc(c.name)}`)}<div class="p-body">
     <div class="ways3" role="group" aria-label="How">
       <button class="way" data-act="inv" data-k="code" aria-pressed="${which === "code"}">${ic("code")}<span>Code</span></button>
@@ -1360,13 +1399,16 @@ function openInvite(from, which = "code") {
       <button class="way" data-act="inv" data-k="nearby" aria-pressed="${which === "nearby"}">${ic("nearby")}<span>Nearby</span></button></div>
     ${c.people <= 1 ? `<div style="display:flex;gap:14px;align-items:center;margin:0 0 14px"><img data-art="c3-invite" src="${art("c3-invite")}" alt="" style="width:72px;height:72px"><p style="margin:0;color:var(--ink2)">A course gets good when everyone taking it is in. Bring the people next to you first.</p></div>` : ""}
     <div id="inv-body">${invBody(which, c, code)}</div></div>
-    <div class="p-foot"><span class="grow" style="color:var(--ink2);font-size:13px">Works until Thu, 5 Nov</span><button class="btn quiet" data-act="new-code">New code</button></div>`, { w: 480, label: t("bring"), from });
+    <div class="p-foot"><span class="grow inv-note" style="color:var(--ink2);font-size:13px">${LIVE ? invNote(c) : "Works until Thu, 5 Nov"}</span><button class="btn quiet" data-act="new-code">New code</button></div>`, { w: 480, label: t("bring"), from });
 }
+/* Live: the line under the invite says what your personal link does — joins through it count as yours (build 1). */
+const invNote = c => c.joinedViaMe === 1 ? "1 person joined through your link" : c.joinedViaMe > 1 ? `${c.joinedViaMe} people joined through your link` : "Your own link: people who join through it count as yours";
+function invFoot(c) { const n = $(".inv-note"); if (n && LIVE) n.textContent = invNote(c); }
 function invBody(k, c, code) {
-  const link = joinLink(c.invite), shown = link.replace(/^https:\/\//, "");
+  const link = (LIVE && c.inviteUrl) || joinLink(c.invite), shown = link.replace(/^https:\/\//, "");
   if (k === "link") return `<div class="code-big"><div style="font:500 17px/1.3 var(--display);direction:ltr;overflow-wrap:anywhere">${esc(shown)}</div>
     <p>Anyone with the link can open ${esc(c.name)} in their browser.</p><div class="acts-row" style="justify-content:center;margin-top:0">
-    <a class="btn primary" href="https://wa.me/?text=${encodeURIComponent(lang === "he" ? `הצטרפות ל${heAfter(c.name)}${c.code ? ` (${c.code})` : ""} ב־Stash — מצגות, תמונות של הלוח וסיכומים מכל מי שבקורס. נפתח בדפדפן: ${link}` : `Join ${c.name}${c.code ? ` (${c.code})` : ""} on Stash — slides, board photos and notes from everyone in it. Opens in the browser: ${link}`)}" target="_blank" rel="noopener noreferrer">${ic("chat","s")}<span>Post in a WhatsApp group</span></a>
+    <a class="btn primary" data-act="wa-invite" href="https://wa.me/?text=${encodeURIComponent(lang === "he" ? `הצטרפות ל${heAfter(c.name)}${c.code ? ` (${c.code})` : ""} ב־Stash — מצגות, תמונות של הלוח וסיכומים מכל מי שבקורס. נפתח בדפדפן: ${link}` : `Join ${c.name}${c.code ? ` (${c.code})` : ""} on Stash — slides, board photos and notes from everyone in it. Opens in the browser: ${link}`)}" target="_blank" rel="noopener noreferrer">${ic("chat","s")}<span>Post in a WhatsApp group</span></a>
     <button class="btn" data-act="copy" data-text="${link}">${ic("copy","s")}<span>Copy link</span></button>
     <button class="btn quiet" data-act="share-link" data-text="${link}">${ic("share","s")}<span>More…</span></button></div></div>`;
   if (k === "nearby") return `<div class="code-big"><div class="nearby-anim" aria-hidden="true"><span></span><span></span><span></span><i></i></div>
@@ -1506,7 +1548,7 @@ document.addEventListener("click", async e => {
       S.undo = null; say(`<span>Removed.</span>`, 2500); break; }
     case "invite": closeAll(true); openInvite(a); break;
     case "inv": $$('[data-act="inv"]').forEach(b => b.setAttribute("aria-pressed", String(b === a))); { const c = S.view === "class" ? theClass() : course(); $("#inv-body").innerHTML = invBody(a.dataset.k, c, c.invite.slice(0, 3) + "‑" + c.invite.slice(3)); } break;
-    case "new-code": { const c = course(); c.invite = LIVE ? await hub.live.newCode(c) : newCode(); const which = $('[data-act="inv"][aria-pressed="true"]')?.dataset.k || "code"; $("#inv-body").innerHTML = invBody(which, c, c.invite.slice(0, 3) + "‑" + c.invite.slice(3)); break; }
+    case "new-code": { const c = course(); c.invite = LIVE ? await hub.live.newCode(c) : newCode(); const which = $('[data-act="inv"][aria-pressed="true"]')?.dataset.k || "code"; $("#inv-body").innerHTML = invBody(which, c, c.invite.slice(0, 3) + "‑" + c.invite.slice(3)); invFoot(c); break; }
     case "projector": openProjector(); break;
     case "people": closeMenu(); openPeople(); break;
     case "profile": closeMenu(); hub.openProfile?.(a); break;
@@ -1548,14 +1590,16 @@ document.addEventListener("click", async e => {
     case "copy": try { await navigator.clipboard.writeText(a.dataset.text); } catch {}
       if (a.closest(".panel.lift")) { didIt(a, "Copied"); say(`<span>Copied.</span>`, 1800); } else { closeAll(); say(`<span>${ic("check","s")}</span><span>Copied.</span>`, 2500); } break;
     case "qcopy": { const it = findItem(id); try { await navigator.clipboard.writeText(it.kind === "link" ? it.url : it.text); } catch {} didIt(a); say(`<span>Copied.</span>`, 1800); break; }
-    case "qsave": if (LIVE) hub.live.open(findItem(id), true); S.saves++; didIt(a); say(`<span>Saved to this device.</span>`, 1800); maybeNudge(); break;
+    case "qsave": if (LIVE) { hub.live.open(findItem(id), true); hub.live.keep(findItem(id)); } S.saves++; didIt(a); say(`<span>Saved to this device.</span>`, 1800); maybeNudge(); break;
     case "share-item": { const it = findItem(id); if (!it) break;
       if (LIVE && it.filePath && shareSave()) { hub.live.open(it, true); break; } // the file itself
       const data = it.kind === "note" ? { text: it.text } : { title: it.title, url: a.dataset.url };
       if (navigator.share) { try { await navigator.share(data); } catch {} break; }
       location.href = `https://wa.me/?text=${encodeURIComponent(a.dataset.wa)}`; break; }
+    case "wa-item": if (LIVE) { const it = findItem(id); hub.live.itemShare(it, it?._c, "whatsapp"); } return;   // the link itself opens WhatsApp
+    case "wa-invite": if (LIVE) hub.live.inviteShare(S.view === "class" ? theClass() : course(), "whatsapp"); return;
     case "share-link": if (navigator.share) { try { await navigator.share({ url: a.dataset.text }); } catch {} } else { try { await navigator.clipboard.writeText(a.dataset.text); } catch {} say(`<span>Link copied.</span>`, 2500); } break;
-    case "save": if (LIVE) { hub.live.open(findItem(id), true); if (a.closest(".panel.lift")) break; } if (a.closest(".panel.lift")) { S.saves++; didIt(a, "Saved"); pwa(P => { P.noteMoment("save"); P.haptic?.("light"); }); say(`<span>Saved to this device.</span>`, 1800); maybeNudge(); break; }
+    case "save": if (LIVE) { hub.live.open(findItem(id), true); hub.live.keep(findItem(id)); if (a.closest(".panel.lift")) break; } if (a.closest(".panel.lift")) { S.saves++; didIt(a, "Saved"); pwa(P => { P.noteMoment("save"); P.haptic?.("light"); }); say(`<span>Saved to this device.</span>`, 1800); maybeNudge(); break; }
       closeAll(); S.saves++; say(`<span>${ic("check","s")}</span><span>Saved to this device.</span>`, 2500);
       if (S.saves >= 2 && !S.nudge && desktopOS() && (store.get("nudgeNo", 0) < 2) && store.get("nudgeDay", "") !== new Date().toDateString()) { S.nudge = true; store.set("nudgeDay", new Date().toDateString()); const ns = $("#nudge-slot"); if (ns) ns.innerHTML = nudgeCard(); } break;
     case "nudge-no": store.set("nudgeNo", store.get("nudgeNo", 0) + 1); S.nudge = false; const ns = $("#nudge-slot"); if (ns) ns.innerHTML = ""; break;
@@ -1687,10 +1731,15 @@ addEventListener("scroll", () => { if (ticking) return; ticking = true; requestA
 /* ============ hidden features ============ */
 // Crisp Swap (CONFIDENTIAL, off): ?crisp=1 turns it on for this browser, ?crisp=0 off. Lives in crisp/ (never published).
 const hooks = {};
-const hub = { S, m, ME, store, course, render, renderSide, renderPresence, remindersOn, showHere, pwa, addItem, say, esc, ic, reduced, phone, shareSave, openItem, drawAdd, findItem, closeAll, hooks, openPanel, head, sheet, $, $$,
+const hub = { S, m, ME, store, course, render, essRows, renderSide, renderPresence, remindersOn, showHere, pwa, addItem, say, esc, ic, reduced, phone, shareSave, openItem, drawAdd, findItem, closeAll, hooks, openPanel, head, sheet, $, $$,
   get draft() { return draft; }, set draft(v) { draft = v; }, live: null };
 Object.assign(hub, { LIVE, lang, face, thumb, myNameHere, openCode, t }); import("./profile-ui.js").then(mod => mod.startProfile(hub)).catch(() => {});
 import("./dates-ui.js").then(mod => mod.startDates(hub)).catch(() => {});
+import("./import-ui.js").then(mod => mod.startImport(hub)).catch(() => {});   // "Bring in your WhatsApp group" (Class Hub build 2)
+import("./weekly-ui.js").then(mod => mod.startWeekly(hub)).catch(() => {});   // the weekly "what you missed" text for the rep (Class Hub build 3)
+import("./classdates-ui.js").then(mod => mod.startClassDates(hub)).catch(() => {});   // the dates card + the day-before reminder (Class Hub build 6)
+import("./examguide-ui.js").then(mod => mod.startExamGuide(hub)).catch(() => {});   // the exam guide: past exams + tips on top, the full or quick guide (Class Hub build 7)
+import("./requests-ui.js").then(mod => mod.startRequests(hub)).catch(() => {});   // "Anyone have Exercise 3?" (Class Hub build 8)
 if (navigator.webdriver) window.stashHubTest = { S, heWhen, duringClass, page, railCards };   // automated tests only (scripts/hub/web/launch.test.mjs)
 try { const q = params.get("crisp"); if (q === "1") localStorage.setItem("stash.crisp", "1"); if (q === "0") localStorage.removeItem("stash.crisp"); } catch {}
 if ((() => { try { return localStorage.getItem("stash.crisp") === "1"; } catch { return params.get("crisp") === "1"; } })()) {
