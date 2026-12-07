@@ -17,10 +17,15 @@ import { DeskRoom, visiblePeople, cursorName, pullSpread, followRate } from "./r
 import { prepareImage } from "./realtime/images.js";
 import { noteParts, invitePreview } from "./realtime/notes.js";
 import { createR3 } from "./r3.js";
-import { createSmartBoard } from "./smart/smart-board.js";   // ?board=smart: the whiteboard builds itself from the lecture (prototype)
+import { createSmartBoard, lectureMapOn } from "./smart/smart-board.js";   // the lecture map: the whiteboard builds itself from the lecture (J21)
 import { weeklySheet, canSendWeekly } from "./weekly-sheet.js";   // build 3: the weekly WhatsApp text for the rep
 import { renderTranscriptView } from "./transcript-view.js";   // the transcript as readable paragraphs (22 Nov)
 import { createAsk } from "./ask-ui.js";   // Ask Stash: the Mac's built-in AI answers, only for you (22 Nov)
+import { ensureRecap } from "./smart/recap-maker.js";
+import { createPractice } from "./smart/practice.js";   // "Play a practice lecture" (the Mac app's dev switch only)   // the After Class recap, made here when the lecture ends (J21)
+import { pickWriter } from "./smart/ai-writer.js";
+import { viewKind, openViewer, fillPdfThumbs, viewerOpen } from "./viewer.js";   // PDFs + pictures: first page on the card, a viewer (23 Nov)
+import { PDFThumb } from "../hub/pdfthumb.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -40,16 +45,30 @@ const app = $("#app");
 const S = { be: null, cfg: null, cls: null, me: null, session: null, sync: null, bs: null, ch: null, cv: null, drops: [], lines: [], peers: new Map(),
   here: [], pending: [], route: null };
 window.desk = S;   // for the end-to-end test and for debugging
-S.act = { dropImage: (f) => dropImage(f), dropText: (t) => dropText(t), toast: (t) => toast(t) };   // + the Mac app (realtime/mac-bridge.js)
+S.act = { dropImage: (f) => dropImage(f), dropText: (t) => dropText(t), dropFiles: (fs, at) => dropFiles(fs, at), toast: (t) => toast(t) };   // + the Mac app (realtime/mac-bridge.js)
 // The round-3 desk (classhub/DECISIONS.md J13–J20) is the default since 22 Nov; ?design=old keeps the earlier desk for a while.
-const smartOn = params.get("board") === "smart";   // the smart board sits on the r3 whiteboard, so it always uses the r3 desk
-const r3 = params.get("design") !== "old" || smartOn ? createR3({ S, h, $, $$, esc, icon, stamp, tintOf, initial, toast, sphere,
+// The lecture map is the class whiteboard (J21, on by default since 23 Nov). Off switch: ?board=plain, or the Mac's
+// `classhub.lectureMap` = false (DESK_CONFIG.lectureMap). It sits on the r3 whiteboard, so ?board=smart forces r3.
+const smartOn = lectureMapOn({ params, config: globalThis.DESK_CONFIG });
+const r3 = params.get("design") !== "old" || params.get("board") === "smart" ? createR3({ S, h, $, $$, esc, icon, stamp, tintOf, initial, toast, sphere,
   pic: (it) => pic(it), fillImages: (el) => fillImages(el), dragToBoard: (e, el, d) => dragToBoard(e, el, d), dropImage: (f) => dropImage(f),
-  recapWin: () => recapWin(), inviteSheet: () => inviteSheet(), openDesk: () => openDesk() }) : null;
+  recapWin: () => recapWin(), inviteSheet: () => inviteSheet(), openDesk: () => openDesk(), deskMoved: () => canvasChanged("camera"),
+  practiceOn: () => !!S.practice?.on(), practiceItems: () => S.practice?.menuItems() || [] }) : null;
 if (r3) document.documentElement.dataset.design = "r3";
 // Ask Stash (J2, J11, J12): inside the Mac app its built-in AI answers on this Mac; on the web the bar says where it works
 S.askUI = createAsk({ S, h, $, esc, icon, toast, sphere, stamp, bounds: () => r3?.bounds() });
-const smart = S.smart = smartOn ? createSmartBoard({ S, h, $, $$, esc, icon, stamp, toast, sphere, pic: (it) => pic(it), fillImages: (el) => fillImages(el) }) : null;
+const smart = S.smart = smartOn && r3 ? createSmartBoard({ S, h, $, $$, esc, icon, stamp, toast, sphere, pic: (it) => pic(it), fillImages: (el) => fillImages(el), resheet: (o) => r3.sheet(o) }) : null;
+// a practice lecture (smart/practice.js): only in the Mac app with `classhub.practiceLecture` on, for the class owner.
+// Its made-up classmates' drops are on this screen only: added to the class's drops here, never sent anywhere.
+const practice = S.practice = r3 ? createPractice({ S, h, $, esc, icon, toast }) : null;
+const withPractice = (list) => { const x = practice?.extra().drops || []; return x.length || list.some((d) => d.practice) ? [...list.filter((d) => !d.practice), ...x] : list; };
+Object.assign(S.act, {
+  openLecture: async (s) => { S.past = null; S.session = s; await S.be.call("ch_live_join", { p_session: s.session_id }).catch(() => {}); await openDesk(); },
+  openCourse: async () => { S.past = null; const { live } = await S.be.call("ch_live_now").catch(() => ({ live: [] })); S.session = live.find((l) => l.class_id === S.cls?.class_id)?.session || null; await openDesk(); },
+  // a practice that ended: stay on it (its map, the recap being made, Ask), like a lecture you look back at
+  lectureOver: async (s) => { S.session = null; S.past = s; await openDesk(); afterLecture(s); },
+  refreshDrops: () => { S.drops = withPractice(S.drops); renderShelf(); smart?.update(); practice?.paint(); },
+});
 
 // ── boot ─────────────────────────────────────────────────────────────────────────────────────────────────────
 async function boot() {
@@ -77,7 +96,10 @@ function route() {
 }
 function fatal(text, e) {
   console.error(e);
-  app.replaceChildren(h(`<div class="boot err">${MARK}<b>${esc(text)}</b><small>${esc(e?.message || "")}</small><button class="btn secondary" onclick="location.reload()">Try again</button></div>`));
+  // no inline onclick: the desk's content security policy (the Mac app) runs only the desk's own script files
+  const box = h(`<div class="boot err">${MARK}<b>${esc(text)}</b><small>${esc(e?.message || "")}</small><button class="btn secondary" type="button">Try again</button></div>`);
+  $("button", box)?.addEventListener("click", () => location.reload());
+  app.replaceChildren(box);
 }
 
 // ── join from an invite link ─────────────────────────────────────────────────────────────────────────────────
@@ -188,7 +210,8 @@ function leaveClass() {
 async function openDesk() {
   S.sync?.stop();
   const live = S.session && S.session.state === "live";
-  const sid = live ? S.session.session_id : S.past?.session_id || null;   // a lecture that ended: its After class view
+  // a lecture that ended: its After class view (also while another lecture is live: you picked it in the sidebar or zoomed into it)
+  const sid = S.past?.session_id || (live ? S.session.session_id : null);
   const main = r3 ? r3.deskMain() : h(`<div class="deskwrap"><header class="deskbar"></header>
     <div class="surface" aria-label="The class board: pan and zoom, everyone sees the same board"></div>
     <section class="shelf" aria-label="Live drops"></section></div>`);
@@ -196,7 +219,7 @@ async function openDesk() {
   smart?.prepare(S.cls.class_id);
   const surf = $(".surface", main);
   S.cv = createCanvas(surf, { render: renderObj, onChange: canvasChanged, onSelect: () => {}, onAsk: (list) => S.askUI.about(list), me: S.me.name,
-    history: { undo: () => S.bs?.undo(), redo: () => S.bs?.redo() }, ...(r3 ? { bounds: () => r3.bounds(), onPinchOut: () => r3.setZoom(1) } : {}) });
+    ...(r3 ? { bounds: () => r3.bounds(), onPinchOut: () => r3.setZoom(1) } : {}) });
   S.sync = new DeskSync({ call: S.be.call, channel: S.ch, classId: S.cls.class_id, sessionId: sid,
     // a big room spreads its pulls over the server's notice gap, so one change isn't 300 pulls in the same millisecond
     spread: () => pullSpread(S.room?.big ? S.room.people : S.here.length, S.room?.info?.gap_ms),
@@ -225,12 +248,20 @@ async function lectures() {
 }
 async function refreshSession() {
   const { live } = await S.be.call("ch_live_now"); const s = live.find((l) => l.class_id === S.cls.class_id)?.session || null;
-  if ((s?.session_id || null) !== (S.sync?.sessionId || null)) { S.session = s; if (s) toast(`${s.started_by?.name || "Someone"} started a lecture`); else lectureEnded(); await openDesk(); }
+  if (S.past) {   // looking back at an ended lecture: stay there, just say when one starts ("Course desk" goes to it)
+    const was = S.session?.state === "live" ? S.session.session_id : null; S.session = s;
+    if (s && s.session_id !== was) toast(`${s.started_by?.name || "Someone"} started a lecture`);
+    return;
+  }
+  if ((s?.session_id || null) !== (S.sync?.sessionId || null)) { const was = S.sync?.view?.session || S.session; S.session = s;
+    if (s) toast(`${s.started_by?.name || "Someone"} started a lecture`); else lectureEnded(false, was); await openDesk(); }
 }
 
 function loadView(v) {
   if (!S.cv) return;   // the desk was left before its first load arrived
-  S.session = v.session || S.session; S.drops = [...v.drops.values()]; S.lines = [...v.segments.values()];
+  noteMine(v.session);
+  if (!S.past) S.session = v.session || S.session;   // looking back at an ended lecture keeps the live one in S.session
+  S.drops = withPractice([...v.drops.values()]); S.lines = [...v.segments.values()];
   S.bs = new BoardSync({ call: S.be.call, boardId: v.boardId, hint: (t) => S.cv.hint(t), busy: (id) => (S.cv.C.drag?.moving && S.cv.C.sel.has(id)) || S.cv.C.editing?.id === id,
     onApply: (c) => applyBoard(c) });
   const board = S.bs.load(v.board).map((o) => S.bs.local(o));
@@ -238,16 +269,19 @@ function loadView(v) {
   const cam = loadLocal("cam") || { x: 72, y: 0, z: 1 }; Object.assign(S.cv.C.cam, cam); S.cv.applyCam();
   if (r3) { r3.sheet(); if (!loadLocal("cam")) r3.home(0); }
   S.ready = true;
-  renderBar(); renderShelf(); renderTranscript(); smart?.ready();
+  renderBar(); renderShelf(); renderTranscript(); smart?.ready(); practice?.paint();
 }
 function changes(c) {
-  if (c.session) { const ended = S.session?.state === "live" && c.session.state === "ended"; S.session = c.session; renderBar(); if (ended) lectureEnded(); }
+  noteMine(c.session);
+  if (c.session && S.past) renderBar();   // the ended lecture you're looking back at (the live one stays in S.session)
+  else if (c.session) { const ended = S.session?.state === "live" && c.session.state === "ended"; S.session = c.session; renderBar(); if (ended) lectureEnded(false, c.session); }
   if (c.drops.length || c.segments.length) { clearTimeout(S.lecT); S.lecT = setTimeout(lectures, 1500); }
-  if (c.drops.length) { S.drops = S.sync.drops(); S.pending = S.pending.filter((p) => !S.drops.some((d) => d.item.item_id === p.item_id)); renderShelf(); }
+  if (c.drops.length) { S.drops = withPractice(S.sync.drops()); S.pending = S.pending.filter((p) => !S.drops.some((d) => d.item.item_id === p.item_id)); renderShelf(); }
   if (c.segments.length) { S.lines = S.sync.transcript(); renderTranscript(); }
   if (c.board.length) S.bs.apply(c.board);
   if (c.recap) { renderBar(); if (S.cv.get("w-recap")) recapWin(); S.recapFor = null; renderTranscript(); }   // a new recap: its summary on top of the transcript
   if (c.session || c.drops.length || c.segments.length) smart?.update();
+  if (c.session) practice?.paint();
 }
 function applyBoard({ upsert, remove }) {
   const C = S.cv.C;
@@ -369,7 +403,9 @@ async function recapWin() {
   const r = await S.be.call("ch_live_recap", { p_session: S.sync.sessionId }).catch(() => null);
   S.recap = r?.recap?.recap || null;
   renderTranscript();   // its summary on top of the transcript too
-  if (!S.cv.get("w-recap")) S.cv.add({ id: "w-recap", type: "win", win: "recap", x: 24, y: 16, w: 380, h: 420, z: 9 }, false);
+  // beside the whiteboard (r3), never on top of the lecture map
+  const at = r3?.winSpot?.("recap") || { x: 24, y: 16 };
+  if (!S.cv.get("w-recap")) { const o = { id: "w-recap", type: "win", win: "recap", x: at.x, y: at.y, w: 380, h: 420, z: 9 }; S.cv.add(o, false); S.cv.fitTo?.([o], { maxZ: 1, pad: 80, ms: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 420 }); }
   else S.cv.draw(S.cv.get("w-recap"));
   renderRecap();
 }
@@ -379,11 +415,14 @@ function renderRecap(body = $('[data-win="recap"] .win-body')) {
   body.replaceChildren(h(r ? `<div class="recap"><h4 dir="auto">${esc(r.headline || "")}</h4><p class="lead" dir="auto">${esc(r.summary || "")}</p>
     ${(r.chapters || []).map((c) => `<div class="point"><span dir="auto">${esc(c.title)}</span><button class="stamp" data-at="${c.t_ms | 0}">${icon("play", "xs")}${stamp(c.t_ms)}</button></div>`).join("")}
     <div class="made">Made from the transcript${r.made_by === "extractive" ? " (no AI)" : ""}</div></div>`
-    : `<div class="recap"><p class="lead">No recap yet.</p><p class="sec">It's made after the lecture from the transcript, by the Mac that transcribed it, and everyone sees the same one. To get one: start transcribing in Stash on your Mac during the lecture.</p></div>`));
+    : S.lines.length && (S.sync?.view?.session || S.session)?.state !== "live"
+      ? `<div class="recap"><p class="lead">No recap yet.</p><p class="sec">It's made from the transcript after the lecture, and everyone sees the same one.</p><button class="btn primary" data-make-recap>${icon("note", "s")}Make the recap</button></div>`
+      : `<div class="recap"><p class="lead">No recap yet.</p><p class="sec">It's made after the lecture from the transcript, and everyone sees the same one. To get one: start transcribing in Stash on your Mac during the lecture.</p></div>`));
   for (const b of body.querySelectorAll(".stamp")) b.addEventListener("click", () => jumpTo(+b.dataset.at));
+  body.querySelector("[data-make-recap]")?.addEventListener("click", (e) => { e.currentTarget.disabled = true; makeRecap(S.sync.sessionId, { force: true }); });
 }
 function jumpTo(ms) {
-  if (!S.cv.get("w-transcript")) S.cv.add({ id: "w-transcript", type: "win", win: "transcript", x: 440, y: 16, w: 380, h: 420, z: 10 }, false);
+  if (!S.cv.get("w-transcript")) { const at = r3?.winSpot?.("transcript") || { x: 440, y: 16 }; S.cv.add({ id: "w-transcript", type: "win", win: "transcript", x: at.x, y: at.y, w: 380, h: 420, z: 10 }, false); }
   const tx = $('[data-win="transcript"] .tx'); if (!tx) return;
   const lines = [...tx.querySelectorAll(".tv-p")]; let best = null;
   for (const l of lines) if (+l.dataset.at <= ms + 500) best = l;
@@ -408,13 +447,23 @@ function pinEl(o) {
 function pic(it) {
   if (it.kind === "screenshot" || it.kind === "file" && /^image\//.test(it.file?.type || "")) {
     const path = it.file?.thumb_path || it.file?.path;
+    if (it.src && /^data:image\//.test(it.src)) return `<img alt="${esc(it.title)}" src="${esc(it.src)}">`;   // a practice classmate's photo (made on this Mac, never uploaded)
     return it.ready === false ? `<div class="pending-pic">${icon("photo", "l")}</div>` : `<img alt="${esc(it.title)}" data-path="${esc(path || "")}" data-full="${esc(it.file?.path || "")}">`;
   }
+  if (viewKind(it) === "pdf") {   // its first page: the thumbnail saved with it, else drawn here from the file (fillImages)
+    const name = `<span class="pdf-name"><span class="fx">PDF</span><b dir="auto">${esc(it.title || it.file?.name || "PDF")}</b></span>`;
+    return it.file?.thumb_path ? `<div class="pic pdfp" data-view><img alt="" data-path="${esc(it.file.thumb_path)}">${name}</div>`
+      : `<div class="pic pdfp" data-view data-pdf="${esc(it.file.path)}">${name}</div>`;
+  }
+  if (it.kind === "file") return `<div class="pic filep"><span class="fx">${esc(fileExt(it))}</span><b dir="auto">${esc(it.title || it.file?.name || "File")}</b>${it.file?.size ? `<span class="sz tab">${esc(fileSize(it.file.size))}</span>` : ""}</div>`;
   if (it.kind === "link") return `<div class="pic linkp"><span class="host">${icon("link", "xs")}${esc(host(it.url))}</span><b dir="auto">${esc(it.title || it.url)}</b></div>`;
   return `<div class="pic note" dir="auto">${it.title ? `<b>${esc(it.title)}</b><br>` : ""}${esc(it.body || "")}</div>`;
 }
 const host = (u) => { try { return new URL(u).host; } catch { return ""; } };
+const fileExt = (it) => ((it.title || it.file?.path || "").match(/\.([a-z0-9]{1,5})$/i)?.[1] || "File").toUpperCase();
+const fileSize = (n) => n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
 async function fillImages(root) {
+  if (root) fillPdfThumbs(root, (p) => S.be.fileUrl(p));
   for (const img of $$("img[data-path]", root)) {
     if (!img.dataset.path) continue;
     let url = await S.be.fileUrl(img.dataset.path);
@@ -505,25 +554,91 @@ function dragToBoard(e, el, d) {
 }
 
 // ── adding: pictures (pipeline: redraw = no EXIF, resize, thumbnail), notes, links ──────────────────────────
-async function dropImage(file) {
-  if (!S.sync?.sessionId) return toast("Start a lecture first — drops sit on its timeline");
-  const pend = { id: uuid(), state: "Sending…", url: URL.createObjectURL(file), item_id: null }; S.pending.push(pend); renderShelf();
-  try {
-    const img = await prepareImage(file);
-    const r = await S.be.call("ch_live_drop", { p_session: S.sync.sessionId, p_scope: "class", p_client_id: uuid(), p_kind: "screenshot", p_title: img.name,
-      p_file_name: img.name, p_file_size: img.blob.size, p_file_type: img.type, p_source: "web", p_has_thumb: true });
-    if (r.status !== "ok" && r.status !== "duplicate") throw Object.assign(new Error(r.status), { code: r.status });
-    pend.item_id = r.drop.item.item_id;
-    await S.be.upload(r.upload_path, img.blob, img.type);
-    if (r.drop.item.file?.thumb_path) await S.be.upload(r.drop.item.file.thumb_path, img.thumb, "image/jpeg").catch(() => {});
-    const ok = await S.be.call("ch_item_ready", { p_item: pend.item_id });
+const MAX_FILE = 50 * 1024 * 1024;   // the server's limit per file (space_materials.file_size)
+const isPicture = (f) => /^image\//.test(f.type || "") && f.type !== "image/svg+xml";
+const SHARE_ERR = { too_big: "That file is too big (50 MB at most)", bad_type: "That kind of file can't be shared (programs and scripts are blocked)", slow_down: "Slow down a little",
+  ended: "The lecture has ended", quota: "You've shared a lot today: try again tomorrow", class_full: "The class is out of space", not_allowed: "Only teachers can add here" };
+// One file to the class: a picture is redrawn first (no EXIF, resized, a thumbnail); any other file goes as it is.
+// live → a Live drop on the lecture's timeline; otherwise → a class item (ch_add_item). Upload, then "ready".
+async function sendFile(file, live) {
+  let blob = file, thumb = null, type = file.type || "application/octet-stream", name = file.name || "File";
+  const pictured = isPicture(file);
+  if (pictured) { const img = await prepareImage(file); blob = img.blob; thumb = img.thumb; type = img.type; name = img.name; }
+  else if (type === "application/pdf" || /\.pdf$/i.test(name)) { type = "application/pdf"; thumb = await PDFThumb.make(file).catch(() => null); }   // its first page, for every card
+  if (blob.size > MAX_FILE) throw Object.assign(new Error("too big"), { code: "too_big" });
+  const args = { p_client_id: uuid(), p_kind: pictured ? "screenshot" : "file", p_title: name, p_file_name: name, p_file_size: blob.size, p_file_type: type, p_source: "web", p_has_thumb: !!thumb };
+  const r = live ? await S.be.call("ch_live_drop", { p_session: S.sync.sessionId, p_scope: "class", ...args }) : await S.be.call("ch_add_item", { p_class: S.cls.class_id, ...args });
+  if (r.status !== "ok" && r.status !== "duplicate") throw Object.assign(new Error(r.status), { code: r.status });
+  const item = live ? r.drop.item : r.item;
+  return { item, upload: async () => {
+    await S.be.upload(r.upload_path, blob, type);
+    if (thumb && item.file?.thumb_path) await S.be.upload(item.file.thumb_path, thumb, "image/jpeg").catch(() => {});
+    const ok = await S.be.call("ch_item_ready", { p_item: item.item_id });
     if (ok.status !== "ok") throw Object.assign(new Error(ok.status), { code: ok.status });
-    toast(`Shared with ${S.cls.name}`, async () => { await S.be.call("ch_delete_item", { p_item: pend.item_id }); S.sync.pull(); });
+    return ok.item || { ...item, ready: true };
+  } };
+}
+const isLive = () => !!(S.sync?.sessionId && (S.sync?.view?.session || S.session)?.state === "live");
+async function dropImage(file) { return dropFile(file); }
+// during a lecture: a Live drop (the Shelf shows it "Sending…" until it's ready); ⌘Z takes it back
+async function dropFile(file) {
+  if (!S.sync?.sessionId) return toast("Start a lecture first — drops sit on its timeline");
+  const pend = { id: uuid(), state: "Sending…", url: isPicture(file) ? URL.createObjectURL(file) : null, item_id: null }; S.pending.push(pend); renderShelf();
+  try {
+    const x = await sendFile(file, true);
+    pend.item_id = x.item.item_id;
+    await x.upload();
+    const take = async () => { await S.be.call("ch_delete_item", { p_item: pend.item_id }); S.sync.pull(); };
+    S.cv?.pushUndo(`Share ${x.item.title || "it"}`, take);
+    toast(`Shared with ${S.cls.name}`, take);
+    return true;
   } catch (e) {
     S.pending = S.pending.filter((p) => p !== pend); renderShelf();
-    if (e.code === "ended") return lectureEnded(true);
-    toast({ too_big: "That picture is too big", bad_type: "That isn't a picture we can share", slow_down: "Slow down a little", ended: "The lecture has ended", quota: "The class is out of space" }[e.code] || "Couldn't share that picture");
+    if (e.code === "ended") { lectureEnded(true); return false; }
+    toast(SHARE_ERR[e.code] || `Couldn't share ${file.name || "that file"}`); return false;
   }
+}
+// between lectures: the file becomes the class's, pinned on the whiteboard where you let go (⌘Z takes the pin off)
+async function boardFile(file, at) {
+  try {
+    const x = await sendFile(file, false);
+    const item = await x.upload();
+    const big = isPicture(file), w = big ? 220 : 170, hh = big ? 160 : 120;
+    S.cv.add({ id: uuid(), type: "pin", item, drop_id: null, x: Math.round(at.x - w / 2), y: Math.round(at.y - hh / 2), w, h: hh, scope: "class", by: S.me.name }, "Put on the board");
+    return true;
+  } catch (e) { toast(SHARE_ERR[e.code] || `Couldn't share ${file.name || "that file"}`); return false; }
+}
+// Files dropped from the Finder / desktop (or handed over by the Mac app): up to 10 at once. `at` = where you let go.
+// Where they go (bug 23 Nov: a drop on the Live drops strip became a whiteboard pin):
+//   while a lecture is live → Live drops on the lecture's timeline, wherever you let go (22 Nov list, item 6)
+//   the Live drops strip, no lecture live → says so (Start), never the whiteboard
+//   between lectures, anywhere else → pinned on the class whiteboard where you let go
+let dragDepth = 0;
+function dragReset() { dragDepth = 0; $$(".dragover").forEach((el) => el.classList.toggle("dragover", false)); }
+/** "strip" | "board" | null for the element under a drag or drop. */
+const dropTargetOf = (el) => el?.closest?.(".shelf") ? "strip" : el?.closest?.(".surface") ? "board" : null;
+const zoomedOut = () => !!(r3 && $(".r3-stage")?.dataset.zoom && $(".r3-stage").dataset.zoom !== "0");
+const dropWhere = (at) => at ? dropTargetOf(document.elementFromPoint(at.x, at.y)) : null;
+async function dropFiles(list, at, target = dropWhere(at)) {
+  dragReset();
+  if (!S.cv) return;
+  const files = [...(list || [])].filter((f) => f && f.size > 0).slice(0, 10);
+  if (!files.length) return toast("Nothing to share there (folders and empty files can't be shared)");
+  const live = isLive();
+  if (target === "strip" && !live) {
+    return S.sync?.sessionId ? toast("This lecture has ended — Live drops go on a live lecture")
+      : toast("Start a lecture first — Live drops sit on its timeline", null, { label: "Start", run: startLecture });
+  }
+  const toLive = live;
+  const surf = $(".surface").getBoundingClientRect();
+  const c = target === "board" && !zoomedOut() ? at : { x: surf.left + surf.width / 2, y: surf.top + surf.height / 2 };
+  let n = 0;
+  for (const [i, f] of files.entries()) {
+    const p = S.cv.toWorld(c.x, c.y);
+    if (await (toLive ? dropFile(f) : boardFile(f, { x: p.x + i * 28, y: p.y + i * 28 }))) n++;
+  }
+  if (!toLive && n) { r3?.setZoom?.(0); toast(n === 1 ? "On the class whiteboard" : `${n} on the class whiteboard`); }
+  else if (toLive && n > 1) toast(`Shared ${n} with ${S.cls.name}`);
 }
 async function dropText(text) {
   if (!S.sync?.sessionId) return toast("Start a lecture first");
@@ -536,8 +651,8 @@ async function dropText(text) {
 }
 document.addEventListener("paste", (e) => {
   if (!S.cv || e.target.closest?.("input, textarea, [contenteditable=true]")) return;
-  const file = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith("image/"));
-  if (file) { e.preventDefault(); return dropImage(file); }
+  const fs = [...(e.clipboardData?.files || [])];
+  if (fs.length) { e.preventDefault(); return dropFiles(fs, null); }
   if (S.cv.hasClip()) { e.preventDefault(); return S.cv.pasteClip(); }
   const t = e.clipboardData?.getData("text/plain"); if (t?.trim()) { e.preventDefault(); dropText(t); }
 });
@@ -618,17 +733,60 @@ function wireDesk(main) {
     if (a === "start") return startLecture();
     if (a === "end") { if (!confirm("End the lecture for everyone?")) return;
       const r = await S.be.call("ch_live_end", { p_session: S.sync.sessionId }).catch(() => ({ status: "error" }));
-      if (r.status === "ok") { S.session = null; await openDesk(); } else toast(r.status === "not_allowed" ? "Only who started it (or the class owner) can end it now" : "Couldn't end it"); }
+      if (r.status === "ok") { const was = S.sync.view?.session || S.session; S.session = null; await openDesk(); afterLecture(was); } else toast(r.status === "not_allowed" ? "Only who started it (or the class owner) can end it now" : "Couldn't end it"); }
   });
   const surf = $(".surface", main), shelf = $(".shelf", main);
-  for (const zone of [surf, shelf]) {
-    zone.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); surf.classList.add("dragover"); } });
-    zone.addEventListener("dragleave", (e) => { if (!zone.contains(e.relatedTarget)) surf.classList.remove("dragover"); });
-    zone.addEventListener("drop", (e) => { if (![...e.dataTransfer.types].includes("Files")) return; e.preventDefault(); surf.classList.remove("dragover");
-      const f = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/")); if (f) dropImage(f); else toast("Only pictures for now"); });
+  // Files from the Finder or the desktop, anywhere on the desk (the whole stage, its floating bars, the Shelf). A count of
+  // enters and leaves keeps the message steady while you move over windows and notes (Safari gives no relatedTarget).
+  const files = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  // The highlight sits on what you'd drop on: the Live drops strip, or the whiteboard (each says where it goes).
+  const light = (e) => {
+    const t = dropTargetOf(e.target), live = isLive();
+    const on = t === "strip" ? shelf : surf, other = t === "strip" ? surf : shelf;
+    other?.classList.toggle("dragover", false);
+    if (!on) return;
+    on.dataset.dropMsg = t === "strip" ? (live ? "Drop to add to Live drops" : "Live drops need a live lecture")
+      : live ? "Drop to share with the class" : "Drop to put it on the class whiteboard";
+    on.classList.add("dragover");
+  };
+  for (const zone of [r3 ? $(".r3-stage", main) : surf, shelf].filter(Boolean)) {
+    zone.addEventListener("dragenter", (e) => { if (!files(e)) return; e.preventDefault(); dragDepth++; light(e); });
+    zone.addEventListener("dragover", (e) => { if (!files(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; light(e); });
+    zone.addEventListener("dragleave", (e) => { if (!files(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) dragReset(); });
+    zone.addEventListener("drop", (e) => { if (!files(e)) return; e.preventDefault(); e.stopPropagation();
+      dropFiles(e.dataTransfer.files, { x: e.clientX, y: e.clientY }, dropTargetOf(e.target) || (zone === shelf ? "strip" : null)); });
   }
   wireCursors(surf);
+  wireViewer(root, surf, shelf);
 }
+
+// ── looking at a picture or PDF: double-click it (whiteboard or Live drops), or select it and press Space ──────
+const viewOpts = () => ({ fileUrl: (p) => S.be.fileUrl(p), icon, esc, toast });
+function itemAt(el) {
+  const card = el?.closest?.("[data-drop]");
+  if (card) return S.drops.find((d) => String(d.drop_id) === card.dataset.drop)?.item || null;
+  const obj = el?.closest?.("[data-obj]"), o = obj && S.cv?.get(obj.dataset.obj);
+  return o?.type === "pin" ? o.item : null;
+}
+function view(it) { return !!it && !!viewKind(it) && openViewer(it, viewOpts()); }
+function wireViewer(root, surf, shelf) {
+  // the canvas captures the pointer while you press, so look at what's really under the double-click (first, on the way down)
+  const dbl = (e) => {
+    const it = document.elementsFromPoint(e.clientX, e.clientY).map(itemAt).find(Boolean);
+    if (it && viewKind(it)) { e.stopPropagation(); e.preventDefault(); view(it); }
+  };
+  (r3 ? $(".r3-stage", root) : surf)?.addEventListener("dblclick", dbl, true);
+  shelf?.addEventListener("dblclick", dbl, true);
+}
+// Space opens the selected picture/PDF (or the focused Live drop) — before the canvas takes Space for panning
+addEventListener("keydown", (e) => {
+  if (e.code !== "Space" || e.repeat || viewerOpen() || !S.cv || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.closest?.("input, textarea, select, [contenteditable=true]") || S.cv.C.editing) return;
+  const focused = document.activeElement?.closest?.("[data-drop]");
+  const sel = S.cv.C.sel.size === 1 ? S.cv.get([...S.cv.C.sel][0]) : null;
+  const it = focused ? itemAt(focused) : sel?.type === "pin" ? sel.item : null;
+  if (it && viewKind(it)) { e.preventDefault(); e.stopPropagation(); view(it); }
+}, true);
 function listeningPop(btn) {
   $$(".pop").forEach((p) => p.remove());
   const r = btn.getBoundingClientRect(), L = S.session?.listening;
@@ -660,9 +818,40 @@ async function startLecture() {
 }
 // The lecture is over (someone clicked End, or it was quiet for 3 hours and ended by itself on the server).
 // fromWrite: a drop just answered "ended" — switch this desk to the after-class view too.
-function lectureEnded(fromWrite = false) {
+function lectureEnded(fromWrite = false, ended = null) {
   toast("This lecture ended — Start a new one", null, { label: "Start", run: startLecture });
+  if (ended) afterLecture(ended);
   if (fromWrite) refreshSession().catch(() => {});
+}
+
+// ── the After Class recap (made on this device: smart/recap-maker.js) ─────────────────────────────────────────
+// Lectures this device transcribed (the Mac app) or started: when one ends, this device makes its recap. A device that
+// only started it waits 20 s, so the transcribing Mac (which has the AI) goes first.
+const madeHere = new Set();
+function noteMine(s) { if (s?.session_id && (s.listening?.mine || s.started_by_me)) madeHere.add(s.session_id + (s.listening?.mine ? ":t" : "")); }
+function afterLecture(s) {
+  const sid = s?.session_id; if (!sid) return;
+  const transcribed = madeHere.has(sid + ":t") || !!s.listening?.mine, started = madeHere.has(sid) || !!s.started_by_me;
+  if (!transcribed && !started) return;
+  makeRecap(sid, { waitMs: transcribed ? 0 : 20e3 });
+}
+async function makeRecap(sid, { force = false, waitMs = 0 } = {}) {
+  const writer = pickWriter({ params, sample: null });
+  if (force) toast(writer ? "Making the recap with Stash's AI on this Mac…" : "Making the recap…");
+  const r = await ensureRecap({ call: S.be.call, sessionId: sid, writer, force, waitMs });
+  if (r.status !== "ok" && r.status !== "had") {
+    if (force) toast(r.status === "none" ? "This lecture has no transcript to make a recap from" : r.status === "not_allowed" ? "Only members who can add may make the recap in this class" : "Couldn't make the recap — try again");
+    return;
+  }
+  if (S.sync?.sessionId === sid) {   // looking at that lecture: its recap now, on top of the transcript
+    S.recap = r.recap; S.recapFor = sid; if (S.sync.view) S.sync.view.hasRecap = true;
+    renderBar(); renderTranscript(); if (S.cv?.get("w-recap")) renderRecap();
+    if (r.status === "ok" && !force) toast("The lecture's recap is ready");
+  } else if (r.status === "ok") {
+    toast("The lecture's recap is ready", null, { label: "Open", run: async () => {
+      S.past = { session_id: sid }; await openDesk(); recapWin(); } });
+  }
+  lectures();
 }
 
 let toastEl = null, toastTimer = 0;

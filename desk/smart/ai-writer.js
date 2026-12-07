@@ -3,7 +3,8 @@
 //   llama   ?ai=http://127.0.0.1:PORT — a developer's own llama-server on this computer (classhub/localai/llama.sh);
 //           loopback only, for testing the real model in a browser
 //   sample  the demo's recorded lecture: the real Gemma's answers for it (ai-sample.js), shown at reading speed
-// write(lines, lang, onPartial) → { title, gist, sources, model } | null. onPartial({ title, gist }) as it grows.
+// write(lines, lang, onPartial, { slide }) → { title, gist, sources, model } | null. onPartial({ title, gist }) as it grows.
+// `slide` (J23): the words of the slide shown during the part (context.js slideNote), context for the summary.
 import { gistPrompt, gistSoFar, parseGist } from "./gist.js";
 
 const LOOPBACK = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
@@ -18,12 +19,12 @@ export function pickWriter({ params, sample }) {
 }
 
 function macWriter(mac) {
-  return { kind: "mac", async write(lines, lang, onPartial) {
-    const { system, user, picked } = gistPrompt(lines, lang);   // the Mac builds the same prompt itself from the lines
+  return { kind: "mac", async write(lines, lang, onPartial, { slide = "" } = {}) {
+    const { system, user, picked } = gistPrompt(lines, lang, { slide });   // the Mac builds the same prompt itself from the lines
     const id = crypto.randomUUID();
     const off = mac.on("ai", (d) => { if (d?.id === id && typeof d.text === "string") onPartial?.(gistSoFar(d.text)); });
     try {
-      const r = await mac.ai({ id, task: "map_gist", lang, lines: picked.map((l) => String(l.text)) });
+      const r = await mac.ai({ id, task: "map_gist", lang, lines: picked.map((l) => String(l.text)), ...(slide ? { slide } : {}) });
       const g = r?.text ? parseGist(r.text, picked) : null;
       return g ? { ...g, model: r.model || "built-in" } : null;
     } catch { return null; } finally { off?.(); void system; void user; }
@@ -31,8 +32,8 @@ function macWriter(mac) {
 }
 
 function llamaWriter(base) {
-  return { kind: "llama", async write(lines, lang, onPartial) {
-    const { system, user, picked } = gistPrompt(lines, lang);
+  return { kind: "llama", async write(lines, lang, onPartial, { slide = "" } = {}) {
+    const { system, user, picked } = gistPrompt(lines, lang, { slide });
     try {
       const res = await fetch(`${base}/v1/chat/completions`, { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messages: [{ role: "system", content: system }, { role: "user", content: user }], max_tokens: 160, temperature: 0.2,

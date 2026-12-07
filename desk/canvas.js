@@ -26,8 +26,7 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
   // (classhub/DECISIONS.md J20 + correction): pan and zoom freely inside it; past an edge it gives like a rubber band
   // and springs back when you let go; zoom stops at "all of it, with room" and at 250 %.
   // onPinchOut: called when you pinch out past that (the r3 desk steps out to the lectures side by side).
-  // history: { undo(), redo() } — the real desk undoes only YOUR changes through the server (ch_live_undo); the
-  // prototype keeps the whole-desk snapshots below.
+  // history: no longer used (22 Nov): undo is one stack of per-object patches for everything (see "history" below).
   const world = h(`<div class="canvas"><svg class="conns" aria-hidden="true"><defs>
       <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1l8 4-8 4"/></marker>
       <marker id="arrow-s" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1l8 4-8 4"/></marker></defs><g></g></svg></div>`);
@@ -73,7 +72,7 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
       if (Math.abs(to.x - C.cam.x) + Math.abs(to.y - C.cam.y) + Math.abs(to.z - C.cam.z) > 0.5) glide(to, 380); }, ms);
   }
   function applyCam() {
-    if (bounds && !C.raw && !camAnim) Object.assign(C.cam, hardCam(C.cam));
+    if (bounds && !C.raw && !camAnim && !C.loose) Object.assign(C.cam, hardCam(C.cam));
     const { x, y, z } = C.cam;
     world.style.transform = `translate(${x}px, ${y}px) scale(${z})`; world.style.setProperty("--z", z);
     const g = 24 * z; host.style.backgroundSize = `${g}px ${g}px`; host.style.backgroundPosition = `${x + g / 2}px ${y + g / 2}px`;
@@ -83,12 +82,35 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
   const rect = () => host.getBoundingClientRect();
   const toWorld = (cx, cy) => { const r = rect(); return { x: (cx - r.left - C.cam.x) / C.cam.z, y: (cy - r.top - C.cam.y) / C.cam.z }; };
   const toScreen = (wx, wy) => { const r = rect(); return { x: r.left + C.cam.x + wx * C.cam.z, y: r.top + C.cam.y + wy * C.cam.z }; };
-  let pinchedOut = 0;
-  function zoomAt(z, cx, cy) {
-    if (bounds && onPinchOut && z < zRange()[0] * 0.92 && C.cam.z <= zRange()[0] * 1.01) {   // past the widest: step out, once per gesture
-      if (performance.now() - pinchedOut > 700) { pinchedOut = performance.now(); onPinchOut(); } return; }
-    z = Math.max(MINZ, Math.min(MAXZ, z)); const r = rect(), px = cx - r.left, py = cy - r.top;
-    C.cam.x = px - (px - C.cam.x) * (z / C.cam.z); C.cam.y = py - (py - C.cam.y) * (z / C.cam.z); C.cam.z = z; applyCam(); saveSoon();
+  // Zooming out stops once, gently, at "all of your desk": pinching on gives a little (a rubber band) and springs
+  // back with a hint. A second pinch-out after that stop (or ⌘− again) steps out to the lectures side by side.
+  const P = { pull: 0, armed: 0, t: 0, done: 0 };
+  const PULL_GIVE = 0.1, PULL_GO = 0.16, ARMED_MS = 5000;
+  function zoomAt(z, cx, cy) { zoomBy(z / C.cam.z, cx, cy); }
+  function zoomBy(k, cx, cy) {
+    const now = performance.now(), fresh = now - P.t > 240; P.t = now;
+    if (bounds && onPinchOut) {
+      const lo = zRange()[0];
+      if (P.pull > 0 || (k < 1 && C.cam.z <= lo * 1.001)) {
+        if (fresh && P.pull > 0) P.pull = 0;
+        if (now < P.done) return;                                // the step out already happened in this gesture
+        P.pull = Math.max(0, P.pull - Math.log(k));
+        if (P.pull > PULL_GO && P.armed && now - P.armed < ARMED_MS) { P.pull = 0; P.armed = 0; P.done = now + 600; glide(hardCam({ ...C.cam, z: lo }), 0); onPinchOut(); return; }
+        const give = lo * Math.exp(-(P.pull * PULL_GIVE) / (PULL_GIVE + P.pull));
+        if (P.pull > 0) { setZ(give, cx, cy, true); clearTimeout(P.back); P.back = setTimeout(stopHere, 180); return; }
+      }
+    }
+    setZ(Math.max(MINZ, Math.min(MAXZ, C.cam.z * k)), cx, cy); saveSoon();
+  }
+  function setZ(z, cx, cy, loose = false) {
+    const r = rect(), px = cx - r.left, py = cy - r.top;
+    C.cam.x = px - (px - C.cam.x) * (z / C.cam.z); C.cam.y = py - (py - C.cam.y) * (z / C.cam.z); C.cam.z = z;
+    C.loose = loose; applyCam(); C.loose = false;
+  }
+  // let go at the stop: spring back to all-of-it and say what one more pinch does
+  function stopHere() {
+    P.pull = 0; P.armed = performance.now(); glide(hardCam({ ...C.cam }), 320);
+    toastish("All of your desk · pinch out again for the lectures");
   }
   let camAnim = 0;
   function glide(to, ms = 420) {
@@ -98,7 +120,7 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
     // zoom moves in log space so it feels even; position follows an ease-out (the camera arrives, it doesn't bounce)
     return new Promise((res) => { const step = (now) => {
       const p = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - p, 3), lz = Math.log(from.z) + (Math.log(to.z) - Math.log(from.z)) * e;
-      C.cam.z = Math.exp(lz); C.cam.x = from.x + (to.x - from.x) * e; C.cam.y = from.y + (to.y - from.y) * e; applyCam();
+      C.cam.z = Math.exp(lz); C.cam.x = from.x + (to.x - from.x) * e; C.cam.y = from.y + (to.y - from.y) * e; C.loose = p < 1; applyCam(); C.loose = false;
       if (p < 1) camAnim = requestAnimationFrame(step); else { camAnim = 0; saveSoon(); res(); } }; camAnim = requestAnimationFrame(step); });
   }
   // `right`: room taken by a panel over the desk's right side (Ask Stash), so nothing hides under it
@@ -161,7 +183,9 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
     return [pt(a, fs), pt(b, ts)];
   }
   function connPath(c) {
-    const a = liveGet(c.from), b = c.to?.x != null ? { x: c.to.x, y: c.to.y, w: 0, h: 0 } : liveGet(c.to); if (!a || !b) return null;
+    // A free end is a point of two numbers, never text (text here would be joined into the path below).
+    const a = liveGet(c.from), b = c.to?.x != null ? { x: Number(c.to.x), y: Number(c.to.y), w: 0, h: 0 } : liveGet(c.to); if (!a || !b) return null;
+    if (![a.x, a.y, a.w, a.h, b.x, b.y, b.w, b.h].every(Number.isFinite)) return null;
     const [[x0, y0, nx0, ny0], [x1, y1, nx1, ny1]] = anchors(a, b, c.fs, c.ts);
     const gap = 6, d = Math.hypot(x1 - x0, y1 - y0), same = c.fs && c.fs === c.ts, k = same ? Math.max(40, Math.min(90, d * 0.2)) : Math.max(28, Math.min(160, d * 0.42));
     const sx = x0 + nx0 * gap, sy = y0 + ny0 * gap, ex = x1 + nx1 * (gap + 2), ey = y1 + ny1 * (gap + 2);
@@ -172,18 +196,70 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
     for (const c of C.objs) { if (c.type !== "conn") continue; const p = connPath(c); if (!p) continue;
       const g = document.createElementNS("http://www.w3.org/2000/svg", "g"); g.dataset.obj = c.id;
       g.setAttribute("class", `conn ${c.style || ""} ${C.sel.has(c.id) ? "picked" : ""}`);
-      g.innerHTML = `<path class="hit" d="${p.d}"/><path class="ln" d="${p.d}" marker-end="url(#${c.style === "stash" ? "arrow-s" : "arrow"})"/>${c.label ? `<text x="${p.mid[0]}" y="${p.mid[1]}">${esc(c.label)}</text>` : ""}`;
+      // Built with setAttribute / textContent, not innerHTML: an arrow's numbers and label come from classmates.
+      const svg = (tag, attrs) => { const el = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) el.setAttribute(k, attrs[k]); return el; };
+      g.append(svg("path", { class: "hit", d: p.d }), svg("path", { class: "ln", d: p.d, "marker-end": `url(#${c.style === "stash" ? "arrow-s" : "arrow"})` }));
+      if (c.label) { const t = svg("text", { x: p.mid[0], y: p.mid[1] }); t.textContent = c.label; g.append(t); }
       conns.append(g); }
     if (C.temp) { const g = document.createElementNS("http://www.w3.org/2000/svg", "path"); g.setAttribute("class", "temp"); g.setAttribute("d", C.temp); g.setAttribute("marker-end", "url(#arrow)"); conns.append(g); }
   }
 
   // ── history (your own changes; like Figma, ⌘Z never undoes a classmate's work) ─────────────────────────────
+  // Every gesture you make is one entry: the objects it touched, as they were before and after (only those, so ⌘Z
+  // never rolls back a classmate's change elsewhere). Undo puts those objects back and the change goes out to the
+  // class like any other edit (desk.js → BoardSync). If someone changed one of them since, that one is left alone.
+  // `history` (the old server-side undo) is no longer used for this: one stack covers the board AND your desktop.
   const snap = () => JSON.stringify(C.objs);
   function begin() { return snap(); }
-  function commit(before, label = "") { const now = snap(); if (now === before) return false; C.hist.push({ before, label }); if (C.hist.length > 200) C.hist.shift(); C.fut = []; onChange(label); return true; }
-  function restore(s) { C.objs = JSON.parse(s); C.sel = new Set([...C.sel].filter(get)); drawAll(); onChange("restore"); }
-  function undo() { if (history) return history.undo(); const e = C.hist.pop(); if (!e) return toastish("Nothing to undo"); C.fut.push({ before: snap(), label: e.label }); restore(e.before); toastish(`Undo${e.label ? " · " + e.label : ""}`); }
-  function redo() { if (history) return history.redo(); const e = C.fut.pop(); if (!e) return toastish("Nothing to redo"); C.hist.push({ before: snap(), label: e.label }); restore(e.before); toastish(`Redo${e.label ? " · " + e.label : ""}`); }
+  // what an object IS for undo: not the server's bookkeeping (_v…), its stacking (z) or the copy of a pinned item
+  const plain = (o) => !o ? null : JSON.stringify(Object.fromEntries(Object.entries(o).filter(([k]) => k[0] !== "_" && k !== "z" && k !== "kind")
+    .map(([k, v]) => [k, k === "item" ? v?.item_id ?? null : v]).sort(([a], [b]) => (a < b ? -1 : 1))));
+  function patchOf(before, after) {
+    const b = new Map(before.map((o, i) => [o.id, [o, i]])), a = new Map(after.map((o, i) => [o.id, [o, i]])), ch = [];
+    for (const [id, [o, i]] of b) { const n = a.get(id)?.[0]; if (plain(o) !== plain(n)) ch.push([id, o, n || null, i]); }
+    for (const [id, [o, i]] of a) if (!b.has(id)) ch.push([id, null, o, i]);
+    return ch;
+  }
+  function commit(before, label = "") {
+    const now = snap(); if (now === before) return false;
+    const ch = patchOf(JSON.parse(before), C.objs); if (!ch.length) { onChange(label); return false; }
+    push({ label, ch: structuredClone(ch) }); onChange(label); return true;
+  }
+  function push(e) { C.hist.push(e); if (C.hist.length > 200) C.hist.shift(); C.fut = []; onHistory(); }
+  // something done outside the canvas (a Live drop, a whiteboard resize): undo/redo are functions
+  function pushUndo(label, undoFn, redoFn = null) { push({ label, fn: [undoFn, redoFn] }); }
+  // set each touched object to `to` (null = gone), but only where it still looks like `from`
+  function applyPatch(ch, back) {
+    let kept = 0, done = 0;
+    for (const [id, b, a, i] of back ? [...ch].reverse() : ch) {
+      const from = back ? a : b, to = back ? b : a, cur = get(id);
+      if (plain(cur) !== plain(from) && !(cur && from && sameButPlace(cur, from))) { kept++; continue; }
+      done++;
+      if (!to) { C.objs = C.objs.filter((o) => o.id !== id); C.sel.delete(id); continue; }
+      const fresh = structuredClone(to); if (cur) for (const k of Object.keys(cur)) if (k[0] === "_") fresh[k] = cur[k];
+      const at = C.objs.findIndex((o) => o.id === id);
+      if (at >= 0) C.objs[at] = fresh; else C.objs.splice(Math.min(i ?? C.objs.length, C.objs.length), 0, fresh);
+    }
+    return { kept, done };
+  }
+  // a window's stacking order (z) changes by just clicking it: not a reason to refuse an undo
+  const sameButPlace = () => false;   // (z is already left out of `plain`)
+  async function step(back) {
+    if (C.editing) stopEdit();
+    if (C.nudgeBefore) { clearTimeout(C.nudgeT); commit(C.nudgeBefore, "Nudge"); C.nudgeBefore = null; }
+    const from = back ? C.hist : C.fut, to = back ? C.fut : C.hist, e = from.pop();
+    if (!e) return toastish(back ? "Nothing to undo" : "Nothing to redo");
+    to.push(e); onHistory();
+    const word = back ? "Undo" : "Redo";
+    if (e.fn) { const f = e.fn[back ? 0 : 1]; if (!f) { from.push(to.pop()); return toastish(`Can't redo ${e.label || "that"}`); }
+      await f(); return toastish(`${word}${e.label ? " · " + e.label : ""}`); }
+    const { kept, done } = applyPatch(e.ch, back);
+    C.sel = new Set([...C.sel].filter(get)); drawAll();
+    if (done) onChange(`${word} ${e.label || ""}`.trim());
+    toastish(kept && !done ? "Changed by someone since — not undone" : kept ? `${word} · some of it was changed by someone since` : `${word}${e.label ? " · " + e.label : ""}`);
+  }
+  const undo = () => step(true), redo = () => step(false);
+  let onHistory = () => {};
   let hintEl = null, hintT = 0;
   function toastish(t) { hintEl ||= host.appendChild(h(`<div class="hint" role="status"></div>`)); hintEl.textContent = t; hintEl.classList.add("on"); clearTimeout(hintT); hintT = setTimeout(() => hintEl.classList.remove("on"), 1100); }
 
@@ -490,7 +566,10 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
     const range = document.createRange(); range.selectNodeContents(t); if (!t.textContent) range.collapse(true);
     const s = getSelection(); s.removeAllRanges(); s.addRange(range);
     updateSel();
-    t.addEventListener("keydown", (ev) => { if (ev.key === "Escape" || (ev.key === "Enter" && (ev.metaKey || o.type !== "sticky"))) { ev.preventDefault(); stopEdit(); } ev.stopPropagation(); });
+    const start = t.innerHTML;
+    t.addEventListener("keydown", (ev) => {
+      if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "z" && !ev.shiftKey && t.innerHTML === start) { ev.preventDefault(); ev.stopPropagation(); stopEdit(); return undo(); }
+      if (ev.key === "Escape" || (ev.key === "Enter" && (ev.metaKey || o.type !== "sticky"))) { ev.preventDefault(); stopEdit(); } ev.stopPropagation(); });
   }
   function stopEdit() {
     const e = C.editing; if (!e) return; C.editing = null; const o = get(e.id), el = C.els.get(e.id); if (!o || !el) return;
@@ -499,8 +578,10 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
     el.classList.remove("editing"); getSelection()?.removeAllRanges(); draw(o); commit(e.before, "Edit text"); updateSel();
   }
   host.addEventListener("dblclick", (e) => {
-    if (e.target.closest(".ctxbar, .dock, .navi, .win-body, .win-bar")) return;
-    const hit = e.target.closest("[data-obj]"), o = hit && get(hit.dataset.obj);
+    // the press captured the pointer, so the double-click is aimed at the canvas itself: look at what's really there
+    const under = (e.target === host ? document.elementsFromPoint(e.clientX, e.clientY).find((x) => x !== host && host.contains(x)) : null) || e.target;
+    if (under.closest(".ctxbar, .dock, .navi, .win-body, .win-bar")) return;
+    const hit = under.closest("[data-obj]"), o = hit && get(hit.dataset.obj);
     if (o && ["sticky", "shape", "text"].includes(o.type)) return edit(o.id);
     if (o?.type === "frame" && e.target.closest(".frame-title")) return edit(o.id);
     if (!o || o.type === "frame") { const before = begin(), p = toWorld(e.clientX, e.clientY);
@@ -515,13 +596,13 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
   host.addEventListener("wheel", (e) => {
     if (e.target.closest(".tx, .recap, .msgs, .ask-body, .navi")) { if (!e.ctrlKey && !e.metaKey) return; }
     e.preventDefault(); peekMap();
-    if (e.ctrlKey || e.metaKey) { const k = Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0065)); zoomAt(C.cam.z * k, e.clientX, e.clientY); }
+    if (e.ctrlKey || e.metaKey) { cancelAnimationFrame(camAnim); camAnim = 0; zoomBy(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0065)), e.clientX, e.clientY); }
     else { const f = e.deltaMode ? 16 : 1; cancelAnimationFrame(camAnim); camAnim = 0;
       panBy(-(e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * f, -(e.shiftKey && !e.deltaX ? 0 : e.deltaY) * f); applyCam(); settle(140); saveSoon(); }
   }, { passive: false });
   // Safari trackpad pinch
-  let gz = 1; host.addEventListener("gesturestart", (e) => { e.preventDefault(); gz = C.cam.z; });
-  host.addEventListener("gesturechange", (e) => { e.preventDefault(); zoomAt(gz * e.scale, e.clientX, e.clientY); });
+  let gs = 1; host.addEventListener("gesturestart", (e) => { e.preventDefault(); gs = 1; P.t = 0; });
+  host.addEventListener("gesturechange", (e) => { e.preventDefault(); const k = e.scale / gs; gs = e.scale; zoomBy(k, e.clientX, e.clientY); });
 
   // ── tools dock ─────────────────────────────────────────────────────────────────────────────────────────────
   const TOOLS = [["select", "pointer", "Select", "V"], ["hand", "hand", "Hand", "H"], "|", ["sticky", "stickyT", "Sticky note", "S"], ["shape", "rect", "Shape", "R"], ["text", "text", "Text", "T"], ["connect", "connector", "Connector", "C"], ["frame", "section", "Section", "F"], "|", ["undo", "undo", "Undo", "⌘Z"], ["redo", "redo", "Redo", "⇧⌘Z"], ["keys", "keyboard", "Keyboard shortcuts", "?"]];
@@ -537,7 +618,15 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
     if (z === "in") zoomStep(1, cx, cy); if (z === "out") zoomStep(-1, cx, cy); if (z === "map") { C.mapOn = !C.mapOn; nav.classList.toggle("nomap", !C.mapOn); e.target.closest("[data-z]").classList.toggle("on", C.mapOn); drawMap(); }
     if (z === "menu") zoomMenu(e.target.closest("[data-z]")); });
   const STEPS = [0.25, 0.33, 0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3, 4];
-  function zoomStep(dir, cx, cy) { peekMap(); const z = C.cam.z, nz = dir > 0 ? STEPS.find((s) => s > z + 0.01) ?? MAXZ : [...STEPS].reverse().find((s) => s < z - 0.01) ?? MINZ;
+  function zoomStep(dir, cx, cy) {
+    if (dir < 0 && bounds && onPinchOut && C.cam.z <= zRange()[0] * 1.001) {
+      if (P.armed && performance.now() - P.armed < ARMED_MS) { P.armed = 0; return onPinchOut(); }
+      const lo = zRange()[0];
+      glide(hardCam({ ...C.cam }), 0); P.armed = performance.now();
+      C.loose = true; setZ(lo * 0.96, cx, cy, true); C.loose = false; setTimeout(() => glide(hardCam({ ...C.cam, z: lo }), 260), 90);
+      return toastish("All of your desk · ⌘− again for the lectures");
+    }
+    peekMap(); const z = C.cam.z, nz = dir > 0 ? STEPS.find((s) => s > z + 0.01) ?? MAXZ : [...STEPS].reverse().find((s) => s < z - 0.01) ?? MINZ;
     const r = rect(), px = cx - r.left, py = cy - r.top; glide({ z: nz, x: px - (px - C.cam.x) * (nz / z), y: py - (py - C.cam.y) * (nz / z) }, 220); }
   function zoomMenu(btn) {
     document.querySelectorAll(".menu").forEach((m) => m.remove());
@@ -636,7 +725,7 @@ export function createCanvas(host, { render, onChange = () => {}, onSelect = () 
 
   const api = {
     C, get, select, selected, draw, drawAll, drawConns, begin, commit, undo, redo, setTool, edit, glide, fitTo, fitAll, camFor, toWorld, toScreen, peer,
-    duplicate, align, distribute, bringFront,
+    duplicate, align, distribute, bringFront, pushUndo, set onHistory(f) { onHistory = f; }, canUndo: () => C.hist.length > 0, canRedo: () => C.fut.length > 0,
     load(objs, cam) { C.objs = objs; C.hist = []; C.fut = []; C.sel.clear(); drawAll(); if (cam) { Object.assign(C.cam, cam); applyCam(); } },
     add(o, label) { const before = begin(); C.objs.push(o); drawAll(); if (label !== false) commit(before, label || "Add"); return o; },
     remove(id) { C.objs = C.objs.filter((o) => o.id !== id && !(o.type === "conn" && (o.from === id || o.to === id))); drawAll(); },

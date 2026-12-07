@@ -11,6 +11,8 @@
 //   canAsk()            true inside the Mac app (stashMac.version ≥ 3)
 //   askMac(req, onPartial)      → { text, model } | { error: "off" | "busy" | "unavailable" }
 
+import { sentences } from "./builder.js";
+
 export const ASK_VERSION = 3;
 
 export const canAsk = (mac = globalThis.stashMac) => !!mac && (mac.version || 0) >= ASK_VERSION && typeof mac.ai === "function";
@@ -36,10 +38,12 @@ export const modeFor = (intent) => ({ answer: "answer", summary: "summary", stud
 
 const mmss = (ms) => { const s = Math.max(0, Math.round((ms || 0) / 1000)); return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
 
-/** What the desk shows, as text: the transcript (oldest first, with times) and the board's notes (the class's first). */
+/** What the desk shows, as text: the transcript (oldest first, with times) and the board's notes (the class's first).
+ *  The transcript goes as whole sentences (the Mac's pieces joined back, builder.js `sentences`): the AI finds and quotes
+ *  an answer far better in sentences than in pieces cut at pauses (classhub/lecture-eval, J22). */
 export function deskContext({ lines = [], objs = [] } = {}, { stamp = mmss, maxLines = 3000, maxBoard = 80 } = {}) {
-  const tx = lines.filter((l) => l && String(l.text || "").trim()).slice().sort((a, b) => (a.t_ms || 0) - (b.t_ms || 0))
-    .slice(-maxLines).map((l) => `${stamp(l.t_ms)} ${String(l.text).replace(/\s+/g, " ").trim()}`.slice(0, 300));
+  const tx = sentences(lines.filter((l) => l && String(l.text || "").trim()).map((l) => ({ ...l, t_ms: l.t_ms || 0 })))
+    .slice(-maxLines).map((l) => `${stamp(l.t_ms)} ${String(l.text).replace(/\s+/g, " ").trim()}`.slice(0, 400));
   const textOf = (o) => o.type === "pin" ? (o.item?.title || o.item?.body || o.item?.url || "") : (o.text || "");
   const notes = objs.filter((o) => ["sticky", "text", "shape", "pin", "frame"].includes(o?.type))
     .sort((a, b) => (a.scope === "me") - (b.scope === "me"))

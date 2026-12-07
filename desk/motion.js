@@ -7,7 +7,7 @@
 //  · when it stops, the hand isn't frozen: a tiny drift for ~1.5 s, then it is still. Nothing loops.
 // Reduced motion: no travel at all; the pointer appears at the target.
 
-const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+const reduce = globalThis.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };   // (node tests import this)
 const mj = (t) => t * t * t * (10 - 15 * t + 6 * t * t);           // minimum-jerk position profile
 const bez = (a, b, c, d, t) => { const u = 1 - t; return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d; };
 let seed = 7;

@@ -188,7 +188,7 @@ svg { display: block; }
 .surface.panning { cursor: grabbing; }
 .surface[data-tool="sticky"], .surface[data-tool="text"], .surface[data-tool="shape"], .surface[data-tool="frame"], .surface[data-tool="connect"] { cursor: crosshair; }
 .surface.dragging * { cursor: grabbing !important; }
-.surface.dragover::after { content: "Drop to share with the class"; position: absolute; inset: var(--s-m); border: 2px dashed var(--focus); border-radius: var(--r-l);
+.surface.dragover::after, .shelf.dragover::after { content: attr(data-drop-msg); position: absolute; inset: var(--s-m); border: 2px dashed var(--focus); border-radius: var(--r-l);
   display: grid; place-items: center; font: 500 15px var(--font); color: var(--sky-text); background: rgb(var(--ink-rgb) / .02); pointer-events: none; z-index: 900; }
 
 /* windows on the desk: white sheets that float (lift), no border + shadow pair */

@@ -17,6 +17,13 @@ const TONES = ["coral", "butter", "sky"];
 const SHEET_MIN = { x: 0, y: 0, w: 1120, h: 680 };   // the whiteboard's smallest size (world units)
 const GAP = 56;                                         // between the whiteboard and your desktop
 
+/** A classmate's link as an address that is safe to open: http(s) only, else null (security pass, 2 Dec 2026). */
+export function webLink(raw) {
+  const s = String(raw ?? "").trim();
+  if (!/^https?:\/\//i.test(s)) return null;
+  try { const u = new URL(s); return u.protocol === "https:" || u.protocol === "http:" ? u.href : null; } catch { return null; }
+}
+
 export function createR3(api) {
   const { S, h, $, $$, esc, icon, stamp, tintOf, initial, pic, fillImages, toast } = api;
   const R = { seen: null, zoom: 0, sessions: [], extras: null, sheet: { ...SHEET_MIN } };
@@ -30,8 +37,9 @@ export function createR3(api) {
   // ── the frame: a quieter sidebar, a top bar, the stage (canvas + zoom), the Shelf ─────────────────────────────
   function shell(main) {
     const app = $("#app");
-    app.replaceChildren(h(`<div class="r3-app"></div>`));
+    app.replaceChildren(h(`<div class="r3-app ${sideOff() ? "side-off" : ""}"></div>`));
     $(".r3-app").append(side(), main);
+    $(".r3-side")?.toggleAttribute("inert", sideOff());
   }
   function deskMain() {
     return h(`<div class="deskwrap r3-main"><header class="deskbar r3-bar"></header>
@@ -66,7 +74,9 @@ export function createR3(api) {
     const el = $(".deskbar"); if (!el) return;
     const s = S.sync?.view?.session || S.session, live = s && s.state === "live" && S.sync?.sessionId, after = !live && S.sync?.sessionId && s;
     const L = s?.listening, faces = $("#faces", el);   // who's here survives a redraw (presence only fills it on change)
+    const off = sideOff();
     el.replaceChildren(h(`<div style="display:contents">
+      <button type="button" class="iconbtn r3-sidebtn" data-r3="side" aria-expanded="${!off}" aria-label="${off ? "Show" : "Hide"} the sidebar" title="${off ? "Show" : "Hide"} the sidebar  ⌃⌘S">${icon("sidebar", "s")}</button>
       <i class="r3-sw" style="background:var(--${tone(curIndex())})" aria-hidden="true"></i>
       <h2>${live || after ? esc(s.title || "Lecture") : "Course desk"}</h2>
       <span class="when">${live ? `Live · started by ${esc(s.started_by?.name || "")}` : after ? `After class · ${new Date(s.started_at).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}` : "Between lectures · the class whiteboard"}</span>
@@ -79,16 +89,35 @@ export function createR3(api) {
       <span class="faces" id="faces" title="Here now"></span>
       <button class="btn secondary" data-act="invite">${icon("people", "s")}Invite</button>
       ${live ? `<button class="btn secondary" data-act="end">End lecture</button>` : after ? `<button class="btn secondary" data-act="course">Course desk</button>` : `<button class="btn primary" data-act="start">Start lecture</button>`}
+      ${api.practiceOn?.() ? `<button type="button" class="iconbtn" data-r3="more" aria-label="More" title="More">${icon("more", "s")}</button>` : ""}
     </div>`));
     if (faces?.childNodes.length) $("#faces", el)?.replaceWith(faces);
     const here = $("#r3-here"); if (here) here.textContent = `${1 + (S.here?.length || 0)} here`;
   }
   const tone = (i) => TONES[((i % 3) + 3) % 3];
+
+  // ── the sidebar folds away (the button at the start of the top bar, ⌃⌘S or ⌘\); remembered in this browser ──────
+  const SIDE_KEY = "classhub-r3-side-off";
+  function sideOff() { try { return localStorage.getItem(SIDE_KEY) === "1"; } catch { return false; } }
+  function toggleSide(force) {
+    const app = $(".r3-app"); if (!app) return;
+    const off = force ?? !app.classList.contains("side-off");
+    app.classList.toggle("side-off", off);
+    try { localStorage.setItem(SIDE_KEY, off ? "1" : "0"); } catch { /* a private window: not remembered */ }
+    $(".r3-side")?.toggleAttribute("inert", off);
+    const b = $(".r3-sidebtn");
+    if (b) { b.setAttribute("aria-expanded", String(!off)); b.setAttribute("aria-label", `${off ? "Show" : "Hide"} the sidebar`); b.title = `${off ? "Show" : "Hide"} the sidebar  ⌃⌘S`; }
+    // when the slide ends, everything that measured the old width measures again (once)
+    let fired = false; const done = () => { if (fired) return; fired = true; dispatchEvent(new Event("resize")); };
+    if (reduce()) return done();
+    app.addEventListener("transitionend", (e) => { if (e.target === app) done(); }, { once: true });
+    setTimeout(done, 600);
+  }
   function curIndex() { const i = R.sessions.findIndex((x) => x.session_id === S.sync?.sessionId); return i < 0 ? R.sessions.length : i; }
 
   // ── the whiteboard sheet + your desktop around it ─────────────────────────────────────────────────────────────
   // The sheet is drawn in world space behind the board, sized to what's on the board (never smaller than SHEET_MIN).
-  function sheet() {
+  function sheet({ fit = false } = {}) {
     if (!S.cv) return;
     const world = $(".surface .canvas"); if (!world) return;
     const shared = S.cv.C.objs.filter((o) => ["sticky", "shape", "text", "frame", "pin"].includes(o.type) && o.scope !== "me");
@@ -96,7 +125,15 @@ export function createR3(api) {
     const at = R.sheetAt;
     let x0 = at.x, y0 = at.y, x1 = at.x + at.w, y1 = at.y + at.h;
     for (const o of shared) { x0 = Math.min(x0, o.x - 40); y0 = Math.min(y0, o.y - 40); x1 = Math.max(x1, o.x + o.w + 40); y1 = Math.max(y1, o.y + o.h + 40); }
-    R.sheet = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    // the lecture map's columns (smart-board.js extent): the sheet grows to hold them — to the right, or to the left
+    // for a Hebrew lecture whose first part sits on the right
+    const m = S.smart?.extent?.();
+    if (m && m.w > x1 - x0) { if (m.rtl) x0 = x1 - m.w; else x1 = x0 + m.w; }
+    if (m && m.h > y1 - y0) y1 = y0 + m.h;
+    const prev = R.sheet; R.sheet = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    if (R.drawnFor !== S.cv) { R.drawnFor = S.cv; R.drawn = false; }   // a newly opened desk: nothing to move from
+    const moved = R.drawn ? makeRoom(prev) : false; R.drawn = true;
+    if ((fit || moved) && !reduce()) { world.classList.add("r3-fit"); clearTimeout(R.fitT); R.fitT = setTimeout(() => world.classList.remove("r3-fit"), 520); }
     let el = $(".r3-sheet", world);
     if (!el) { el = h(`<div class="r3-sheet"><div class="r3-tab" title="Drag to move the whiteboard (its notes come along)"></div><span class="r3-tabnote">${icon("people", "xs")}Class whiteboard · everyone sees it</span><i class="r3-grip" title="Drag to make the whiteboard bigger or smaller" aria-hidden="true"></i></div>`);
       world.prepend(el); $(".r3-tab", el).addEventListener("pointerdown", (e) => moveSheet(e, el)); $(".r3-grip", el).addEventListener("pointerdown", (e) => sizeSheet(e)); }
@@ -105,6 +142,29 @@ export function createR3(api) {
     $(".r3-tab", el).textContent = S.sync?.sessionId ? (s?.title || "Lecture") : "Course board";
     el.style.setProperty("--tab", `var(--${tone(curIndex())})`);
   }
+  // Your desktop never sits under the whiteboard: as the sheet grows (the lecture map adds parts, Stash writes more)
+  // the windows and icons to its right slide out of the way, and back when it shrinks; your notes on the left move
+  // away from it too. Together, so your arrangement keeps its shape. Saved like any other move of yours.
+  // Only when the sheet itself changed size: what you placed yourself stays where you put it.
+  function makeRoom(prev) {
+    const pr = prev.x + prev.w, nr = R.sheet.x + R.sheet.w;
+    if (pr === nr && prev.x === R.sheet.x) return false;
+    const mine = S.cv.C.objs.filter((o) => o.type === "win" || o.type === "icon" || (o.scope === "me" && o.type !== "pin"));
+    // right of the sheet: out of the way when it would cover them; back along with it when it shrinks and they hugged it
+    const right = mine.filter((o) => o.x >= Math.min(pr, nr) - 8), left = mine.filter((o) => o.x + o.w <= Math.max(prev.x, R.sheet.x) + 8 && !right.includes(o));
+    let dx = 0, lx = 0;
+    if (right.length) { const minX = Math.min(...right.map((o) => o.x)), want = nr + GAP;
+      if (minX < want) dx = want - minX; else if (nr < pr && minX <= pr + GAP + 16) dx = want - minX; }
+    if (left.length) { const maxX = Math.max(...left.map((o) => o.x + o.w)), want = R.sheet.x - GAP;
+      if (maxX > want) lx = want - maxX; else if (R.sheet.x > prev.x && maxX >= prev.x - GAP - 16) lx = want - maxX; }
+    if (!dx && !lx) return false;
+    if (!dx) right.length = 0; if (!lx) left.length = 0;
+    for (const o of right) { o.x += dx; S.cv.draw(o); } for (const o of left) { o.x += lx; S.cv.draw(o); }
+    clearTimeout(R.roomT); R.roomT = setTimeout(() => api.deskMoved?.(), 600);
+    return true;
+  }
+  /** Where a window of yours opens: beside the whiteboard, never on it. */
+  const winSpot = (kind) => ({ x: R.sheet.x + R.sheet.w + GAP + 112 + (kind === "recap" ? 400 : 0), y: R.sheet.y });
   // The whiteboard sheet moves (dragging its tab carries every class note on it, for everyone, like a section) and
   // resizes (its corner; the size is yours, and it still grows to hold what's on it).
   const sheetKey = () => `classhub-r3-sheet:${S.cls?.class_id}`;
@@ -124,7 +184,10 @@ export function createR3(api) {
     if (e.button !== 0) return; e.stopPropagation(); e.preventDefault();
     const z = S.cv.C.cam.z, sx = e.clientX, sy = e.clientY, a0 = { ...R.sheetAt };
     const mv = (ev) => { R.sheetAt = { ...a0, w: Math.max(480, Math.round(a0.w + (ev.clientX - sx) / z)), h: Math.max(320, Math.round(a0.h + (ev.clientY - sy) / z)) }; sheet(); };
-    const up = () => { removeEventListener("pointermove", mv); saveSheet(); };
+    const up = () => { removeEventListener("pointermove", mv); saveSheet();
+      const a1 = { ...R.sheetAt }; if (a1.w === a0.w && a1.h === a0.h) return;
+      const to = (a) => () => { R.sheetAt = { ...a }; saveSheet(); sheet(); };
+      S.cv.pushUndo("Resize the whiteboard", to(a0), to(a1)); };
     addEventListener("pointermove", mv); addEventListener("pointerup", up, { once: true });
   }
 
@@ -189,7 +252,7 @@ export function createR3(api) {
   // ── the Shelf: newest first, big pictures, a thin lecture clock on top ───────────────────────────────────────
   function shelf() {
     const el = $(".shelf"); if (!el) return;
-    const live = S.session?.state === "live" && S.sync?.sessionId;
+    const live = (S.sync?.view?.session || S.session)?.state === "live" && S.sync?.sessionId;
     const list = [...S.drops].sort((a, b) => b.t_ms - a.t_ms);
     const known = R.seen; R.seen = new Set(list.map((d) => d.drop_id));
     const keep = $(".r3-cards", el)?.scrollLeft || 0;
@@ -279,7 +342,7 @@ export function createR3(api) {
   // The picture is a pure function of one continuous value (Z.x), so any frame in between is a real place.
   const Z = springState(0);
   function setZoom(z) {
-    R.zoom = z;
+    R.zoom = z; R.wlock = performance.now() + 700;   // the rest of the pinch that got us here doesn't go one stop further
     const stage = $(".r3-stage"); if (!stage) return;
     stage.dataset.zoom = String(z);   // routing (what takes the clicks) and assistive tech; the picture comes from the spring
     $$(".r3-stops button").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.zoom === z)));
@@ -291,6 +354,37 @@ export function createR3(api) {
     };
     if (z > 0 && !R.loaded) loadSessions().then(() => { layoutZoom(); go(); }); else { layoutZoom(); go(); }
     if (z === 2 && !R.extras) loadExtras().then((x) => { R.extras = x; layoutZoom(); zoomFrame(Z.x); });
+  }
+  // Zoom INTO a lecture (pinch in, ⌘+ or a click on its tile): the one you're in grows back from where it sits; another
+  // lecture's tile grows to fill the stage on the same spring, and its desk opens underneath, then the tile fades.
+  const tileAt = (cx, cy) => document.elementsFromPoint(cx, cy).map((e) => e.closest?.(".r3-tile[data-tile]")).find(Boolean) || null;
+  function zoomInHere(cx, cy) {
+    const t = cx == null ? null : tileAt(cx, cy);
+    if (R.zoom === 2 && !t) return setZoom(1);
+    zoomInto(t && t.dataset.tile !== "next" ? t : $(".r3-tile.on"));
+  }
+  async function zoomInto(t) {
+    const key = t?.dataset.tile, x = key && R.sessions.find((s) => s.session_id === key);
+    if (!x || key === S.sync?.sessionId) return setZoom(0);
+    if (R.portal) return;
+    const go = () => { S.past = x.state === "live" ? null : x; if (x.state === "live") S.session = x;
+      cancelAnimationFrame(Z.raf); Object.assign(Z, { x: 0, v: 0, target: 0, raf: 0 }); R.zoom = 0; };
+    const stage = $(".r3-stage"), mini = $(".r3-mini", t);
+    if (reduce() || !stage || !mini) { go(); return api.openDesk(); }
+    const a = mini.getBoundingClientRect(), b = stage.getBoundingClientRect();
+    const p = h(`<div class="r3-portal" aria-hidden="true"></div>`); p.append(mini.cloneNode(true));
+    Object.assign(p.style, { left: `${b.left}px`, top: `${b.top}px`, width: `${b.width}px`, height: `${b.height}px` });
+    document.body.append(p); R.portal = p;
+    const sx = a.width / b.width, sy = a.height / b.height, dx = a.left - b.left, dy = a.top - b.top;
+    const frame = (f) => { p.style.transform = `translate3d(${(dx * (1 - f)).toFixed(2)}px, ${(dy * (1 - f)).toFixed(2)}px, 0) scale(${(sx + (1 - sx) * f).toFixed(4)}, ${(sy + (1 - sy) * f).toFixed(4)})`;
+      stage.style.opacity = (1 - smooth(f * 1.6)).toFixed(3); };
+    frame(0);
+    await new Promise((done) => springTo(springState(0), 1, { response: 0.46 }, frame, done));
+    try { go(); await api.openDesk(); }
+    finally {
+      R.portal = null;
+      p.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: "ease-out" }).finished.then(() => p.remove(), () => p.remove());
+    }
   }
   async function loadSessions() {
     const r = await S.be.call("ch_live_sessions", { p_class: S.cls.class_id, p_limit: 30 }).catch(() => ({ sessions: [] }));
@@ -321,7 +415,7 @@ export function createR3(api) {
         const l = h(`<span class="r3-tlbl" aria-hidden="true"><span class="wk"><i style="background:var(--${tone(i)})"></i>${x.next ? "Next" : `Lecture ${i + 1}`}${x.state === "live" ? ' <span class="live-dot"></span><span class="live-word">Live</span>' : ""}</span>
             <span class="tt" dir="auto">${x.next ? "Starts when someone presses Start" : esc(x.title || "Lecture")}</span>
             <span class="dt">${x.next ? "" : `${new Date(x.started_at).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} · ${x.drop_count} drops`}</span></span>`);
-        if (!x.next) t.addEventListener("click", () => { S.past = x.state === "live" ? null : x; if (x.state === "live") S.session = x; setZoom(0); api.openDesk(); });
+        if (!x.next) t.addEventListener("click", () => zoomInto(t));
         t._lbl = l; pane.append(t, l);
       }
       R.built = list.length;
@@ -471,7 +565,7 @@ export function createR3(api) {
   async function catchUp(btn) {
     if ($(".r3-bubble[data-open='1']")) return closeBubble();   // the same button closes it, along the same path
     $(".r3-bubble")?.remove();
-    const live = S.session?.state === "live" && S.sync?.sessionId;
+    const live = (S.sync?.view?.session || S.session)?.state === "live" && S.sync?.sessionId;
     if (!live) return toast("Catch me up works while a lecture is live. After class, open the Recap.");
     btn?.setAttribute("aria-busy", "true");
     const sph = $(".r3-stash .sph")?.firstChild?._sphere; sph?.work?.();
@@ -545,6 +639,13 @@ export function createR3(api) {
     S.cv.add({ id: crypto.randomUUID(), type: "sticky", x: Math.round(p.x - 90), y: Math.round(p.y - 70), w: 180, h: 140, text: text.slice(0, 400), fill: "sky", scope: "class", by: S.me.name }, "Sticky note");
     if (R.zoom) setZoom(0); toast("Put on the whiteboard for the class");
   }
+  // the top bar's menu (right-click on it, or its "⋯" where there is one)
+  function barItems() {
+    const b = (a) => $(`.deskbar [data-act="${a}"]`), more = api.practiceItems?.() || [];
+    return [...(b("start") ? [{ label: "Start a lecture", icon: "play", run: () => b("start").click() }] : []),
+      ...(b("end") ? [{ label: "End this lecture", icon: "close", run: () => b("end").click() }] : []),
+      { label: "Invite someone to the class", icon: "people", run: () => api.inviteSheet() }, ...(more.length ? ["-", ...more] : [])];
+  }
   // every surface has our own menu (J20): what you can do with the thing under the pointer, said plainly
   function contextItems(e) {
     const t = e.target;
@@ -573,12 +674,9 @@ export function createR3(api) {
       { label: "See the whole term", icon: "calendar", run: () => setZoom(2) }];
     const row = t.closest(".r3-side .r3-row");
     if (row) return [{ label: `Open ${$("span", row)?.textContent.trim() || "it"} on my desktop`, icon: "board", run: () => row.click() }];
-    if (t.closest(".r3-side")) return [{ label: "Tidy my desktop", icon: "layout", run: tidy }, { label: "Back to all classes", icon: "back", run: () => $('.r3-side [data-act="classes"]')?.click() }];
+    if (t.closest(".r3-side")) return [{ label: "Hide the sidebar", icon: "sidebar", kbd: "⌃⌘S", run: () => toggleSide(true) }, "-", { label: "Tidy my desktop", icon: "layout", run: tidy }, { label: "Back to all classes", icon: "back", run: () => $('.r3-side [data-act="classes"]')?.click() }];
     // the top bar
-    if (t.closest(".deskbar")) { const b = (a) => $(`.deskbar [data-act="${a}"]`);
-      return [...(b("start") ? [{ label: "Start a lecture", icon: "play", run: () => b("start").click() }] : []),
-        ...(b("end") ? [{ label: "End this lecture", icon: "close", run: () => b("end").click() }] : []),
-        { label: "Invite someone to the class", icon: "people", run: () => api.inviteSheet() }]; }
+    if (t.closest(".deskbar")) return barItems();
     // the term view, and the lectures side by side (around the tiles)
     if (t.closest(".r3-term, .r3-termhead") || (t.closest(".r3-zoom") && !t.closest(".r3-tile")))
       return [{ label: "Back to the lecture", icon: "back", run: () => setZoom(0) },
@@ -586,7 +684,7 @@ export function createR3(api) {
         ...(R.zoom === 2 && R.extras?.exams ? ["-", { label: "Add an exam date", icon: "exam", run: addExam }] : [])];
     // the Shelf around the cards
     if (t.closest(".r3-shelf") && !t.closest(".r3-card")) {
-      const live = S.session?.state === "live" && S.sync?.sessionId;
+      const live = (S.sync?.view?.session || S.session)?.state === "live" && S.sync?.sessionId;
       return live ? [{ label: "Add a picture for the class", icon: "photo", run: () => $("#pick")?.click() },
         { label: "Paste from the clipboard (⌘V)", icon: "paste", run: () => toast("Press ⌘V anywhere on the desk: what you copied lands here for the class") }]
         : [{ label: "Drops land here during a live lecture", icon: "info", run: () => {} }];
@@ -597,7 +695,9 @@ export function createR3(api) {
       return [{ label: "Put on the whiteboard", icon: "board", run: () => { const r = $(".surface").getBoundingClientRect(), p = S.cv.toWorld(r.left + r.width / 2, r.top + r.height / 2);
           S.cv.add({ id: crypto.randomUUID(), type: "pin", item: d.item, drop_id: d.drop_id, x: Math.round(p.x - 75), y: Math.round(p.y - 60), w: 150, h: 120, scope: "class", by: S.me.name }, "Put on the board"); } },
         ...(text ? [{ label: it.url ? "Copy link" : "Copy text", icon: "paste", run: () => navigator.clipboard?.writeText(text).then(() => toast("Copied"), () => toast("Couldn't copy")) }] : []),
-        ...(it.url ? [{ label: "Open link", icon: "link", run: () => open(it.url, "_blank", "noopener") }] : [])]; }
+        // a classmate's link opens only when it is a web address (never javascript:, data: or another app's scheme)
+        ...(webLink(it.url) ? [{ label: "Open link", icon: "link", run: () => open(webLink(it.url), "_blank", "noopener,noreferrer") }] : []),
+        ...(it.kind === "file" && it.file?.path ? [{ label: "Open the file", icon: "open", run: async () => { const u = await S.be.fileUrl(it.file.path); if (u) open(u, "_blank", "noopener"); else toast("Couldn't open it"); } }] : [])]; }
     const tile = t.closest(".r3-tile[data-tile]");
     if (tile && tile.dataset.tile !== "next") return [{ label: "Open this lecture", icon: "board", run: () => tile.click() }];
     if (!t.closest(".r3-stage > .surface")) return null;
@@ -614,7 +714,19 @@ export function createR3(api) {
     }
     return [...addItems(e.clientX, e.clientY), "-",
       { label: "Fit the desk", icon: "layout", run: () => home(reduce() ? 0 : 420) },
-      { label: "Zoom out to the lectures", icon: "minus", run: () => setZoom(1) }];
+      { label: "Zoom out to the lectures", icon: "minus", run: () => setZoom(1) },
+      ...(sideOff() ? [{ label: "Show the sidebar", icon: "sidebar", kbd: "⌃⌘S", run: () => toggleSide(false) }] : [])];
+  }
+
+  let sleepT = 0;
+  function wakeTools(holdMs = 0) { clearTimeout(sleepT); $(".r3-stage")?.classList.add("tools-on"); if (holdMs) sleepTools(holdMs); }
+  function sleepTools(ms = 700) {
+    clearTimeout(sleepT);
+    sleepT = setTimeout(() => {
+      const st = $(".r3-stage"), dock = $(".r3-stage .dock"); if (!st) return;
+      if (dock?.matches(":hover, :focus-within") || (S.cv && S.cv.C.tool !== "select") || (R.px != null && R.px - st.getBoundingClientRect().left < 64 && st.matches(":hover"))) return;
+      st.classList.remove("tools-on");
+    }, ms);
   }
 
   // ── wiring ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -632,6 +744,9 @@ export function createR3(api) {
       if (a === "catchup") return catchUp(e.target.closest("button"));
       if (a === "recap") return api.recapWin();
       if (a === "tidy") return tidy();
+      if (a === "side") return toggleSide();
+      if (a === "tools") return wakeTools(2400);
+      if (a === "more") { const b = e.target.closest("button").getBoundingClientRect(); return menu(b.right - 240, b.bottom + 6, barItems()); }
       if (a === "add") { const b = e.target.closest("button").getBoundingClientRect(); const r = $(".surface").getBoundingClientRect();
         const its = addItems(r.left + r.width / 2, r.top + r.height / 2); return menu(b.left, b.top - 8 - its.length * 34, its); }
       if (a === "dates-paste") return pasteDates();
@@ -647,17 +762,51 @@ export function createR3(api) {
       if (e.target.closest("input, textarea, [contenteditable=true]")) return;
       e.preventDefault(); const its = contextItems(e); if (its?.length) menu(e.clientX, e.clientY, its); else closeMenu();
     });
-    // pinch on the lectures or the term: one stop in or out (the canvas hands over its own pinch-out, canvas.js bounds)
-    let wz = 0, wlock = 0;
-    $(".r3-zoom", root)?.addEventListener("wheel", (e) => {
+    // pinch on the lectures or the term: in = into the lecture under your fingers (or the one you're in), out = one stop
+    // out. One step per pinch: the rest of a pinch that already stepped (here or on the canvas) is ignored.
+    const pane = $(".r3-zoom", root);
+    let wz = 0, wt = 0, silent = false;
+    pane?.addEventListener("wheel", (e) => {
       if (!(e.ctrlKey || e.metaKey) || !R.zoom) return; e.preventDefault();
-      if (performance.now() < wlock) return; wz += e.deltaY;
-      if (Math.abs(wz) > 30) { const z = Math.max(0, Math.min(2, R.zoom + (wz > 0 ? 1 : -1))); wz = 0; wlock = performance.now() + 650; if (z !== R.zoom) setZoom(z); }
+      const now = performance.now();
+      if (now - wt > 250) { wz = 0; silent = now < (R.wlock || 0); } wt = now;
+      if (silent || R.portal) return;
+      wz += e.deltaY;
+      if (wz < -24) { silent = true; zoomInHere(e.clientX, e.clientY); }
+      else if (wz > 36) { silent = true; if (R.zoom === 1) setZoom(2); }
     }, { passive: false });
+    let gdone = false;
+    pane?.addEventListener("gesturestart", (e) => { if (!R.zoom) return; e.preventDefault(); gdone = performance.now() < (R.wlock || 0); });
+    pane?.addEventListener("gesturechange", (e) => { if (!R.zoom || gdone) return; e.preventDefault();
+      if (e.scale > 1.12) { gdone = true; zoomInHere(e.clientX, e.clientY); } else if (e.scale < 0.88 && R.zoom === 1) { gdone = true; setZoom(2); } });
+    // the board tools rest out of sight: they slide in when the pointer comes near the left edge, while a tool other than
+    // Select is on, when one of their keys is pressed, or when they have keyboard focus (CSS). Touch: tap the little tab.
+    const stage = $(".r3-stage", root), surf = $(".r3-stage > .surface", root);
+    if (stage && !$(".r3-toolstab", stage)) stage.append(h(`<button type="button" class="r3-toolstab" data-r3="tools" aria-label="Show the board tools" title="Board tools"></button>`));
+    stage?.addEventListener("pointermove", (e) => {
+      R.px = e.clientX; R.py = e.clientY;
+      if (e.pointerType === "touch" || e.buttons) return;
+      const x = e.clientX - stage.getBoundingClientRect().left;
+      if (x < 64 && !R.zoom) wakeTools(); else if (stage.classList.contains("tools-on")) sleepTools(700);
+    });
+    stage?.addEventListener("pointerleave", () => sleepTools(700));
+    if (surf) new MutationObserver(() => { if (surf.dataset.tool && surf.dataset.tool !== "select") wakeTools(); else sleepTools(900); })
+      .observe(surf, { attributes: true, attributeFilter: ["data-tool"] });
     if (!R.keys) { R.keys = true;
       addEventListener("pointerdown", (e) => { if (R.menu && !e.target.closest?.(".r3-menu")) closeMenu(); }, true);
       addEventListener("blur", () => closeMenu(true));
       let rz = 0; addEventListener("resize", () => { cancelAnimationFrame(rz); rz = requestAnimationFrame(() => { measureStops(); if (Z.x > 0.0005) layoutZoom(); zoomFrame(Z.x); }); });
+      addEventListener("keydown", (e) => {
+        if (!$(".r3-app") || e.target.closest?.("input, textarea, [contenteditable=true]")) return;
+        const cmd = e.metaKey || e.ctrlKey, stop = () => { e.preventDefault(); e.stopPropagation(); };
+        if ((e.metaKey && e.ctrlKey && e.code === "KeyS") || (cmd && e.key === "\\")) { stop(); return toggleSide(); }
+        if (R.zoom && cmd && !e.altKey) {
+          if (e.key === "=" || e.key === "+") { stop(); return zoomInHere(R.px, R.py); }
+          if (e.key === "-") { stop(); if (R.zoom === 1) setZoom(2); return; }
+          if (e.key === "0") { stop(); return setZoom(0); }
+        }
+        if (!cmd && !e.altKey && !R.zoom && /^[vhsrtcf?]$/i.test(e.key)) wakeTools(1800);
+      }, true);
       addEventListener("keydown", (e) => {
       if (e.target.closest?.("input, textarea, [contenteditable=true]")) return;
       if (e.key === "Escape" && $(".r3-bubble[data-open='1']")) { e.preventDefault(); return closeBubble(); }
@@ -667,6 +816,6 @@ export function createR3(api) {
     requestAnimationFrame(() => { for (const el of $$(".r3-stash .sph", root)) if (!el.firstChild) { const sp = api.sphere(22); sp.cv._sphere = sp; el.append(sp.cv); } });
   }
 
-  return { shell, deskMain, side, bar, sheet, mine, home, iconEl, fillWin, shelf, wire, setZoom, bounds,
+  return { shell, deskMain, side, bar, sheet, mine, home, iconEl, fillWin, shelf, wire, setZoom, bounds, toggleSide, zoomInto, winSpot,
     loadSessions: async () => { RQ.follow(); await loadSessions(); bar(); sheet(); }, requests: RQ };
 }

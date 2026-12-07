@@ -18,6 +18,12 @@ const SIDES = ["l", "r", "t", "b"];
 const clip = (s, n = 2000) => (typeof s === "string" ? s.slice(0, n) : "");
 const pick = (v, list, d) => (list.includes(v) ? v : d);
 const int = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)));
+// An arrow's ends come from a classmate through the server, which stores `data` as they sent it. An end is another
+// object's id, or (the far end only) a point. Anything else is dropped: a string here used to be joined into the
+// arrow's SVG path as markup and ran as script for everyone who opened the board (docs/security/AUDIT-2026-12.md C2).
+const objectId = (v) => (typeof v === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v) ? v : null);
+const point = (v) => (v && typeof v === "object" && Number.isFinite(v.x) && Number.isFinite(v.y)
+  ? { x: int(v.x, -100000, 100000), y: int(v.y, -100000, 100000) } : null);
 
 /** Canvas objects that belong to the class board (and so are synced). */
 export const isShared = (o) => o && o.scope !== "me" && ["sticky", "shape", "text", "frame", "pin", "conn"].includes(o.type);
@@ -32,8 +38,12 @@ export function toCanvas(o) {
     case "shape": return { ...base, type: "shape", text: clip(d.text), fill: pick(d.fill, FILLS, "sky"), style: pick(d.style, STYLES, "pill") };
     case "text": return { ...base, type: "text", text: clip(d.text), style: pick(d.style, STYLES, "") };
     case "frame": return { ...base, type: "frame", text: clip(d.text, 200) };
-    case "arrow": return { id: o.object_id, type: "conn", from: d.from, to: d.to, fs: pick(d.fs, SIDES, undefined), ts: pick(d.ts, SIDES, undefined),
-      style: d.style === "stash" ? "stash" : undefined, scope: "class", _v: o.version };
+    case "arrow": {
+      const from = objectId(d.from), to = objectId(d.to) ?? point(d.to);
+      if (!from || !to) return null;   // an arrow that joins nothing we can name isn't drawn
+      return { id: o.object_id, type: "conn", from, to, fs: pick(d.fs, SIDES, undefined), ts: pick(d.ts, SIDES, undefined),
+        style: d.style === "stash" ? "stash" : undefined, scope: "class", _v: o.version };
+    }
     case "drop": case "item": return { ...base, type: "pin", item: o.item, drop_id: o.drop_id || null, kind: o.kind };
     default: return null;   // checklist etc. from other clients: not drawn by this desk yet
   }
@@ -157,7 +167,8 @@ export class BoardSync {
       if (op.redo) {                                           // not on your canvas yet: it appears under its server id
         op.cid = r.object.object_id; this.remember(r.object, op.cid);
         if (r.action_id) op.group.actions.push(r.action_id);
-        return this.onApply({ upsert: [{ ...toCanvas(r.object) }], remove: [] });
+        const made = toCanvas(r.object);
+        return made ? this.onApply({ upsert: [made], remove: [] }) : undefined;
       }
       this.ids.set(op.cid, r.object.object_id);
       this.remember(r.object, op.cid);

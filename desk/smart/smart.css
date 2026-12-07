@@ -1,7 +1,8 @@
-/* The smart board (prototype, ?board=smart). Colours only from ../hub/tokens.css; coral and butter never as text. */
+/* The lecture map (the class whiteboard by default; off: ?board=plain). Colours only from ../hub/tokens.css; coral and butter never as text. */
 .sb-layer { position: absolute; z-index: 0; pointer-events: none; font: 400 13px/1.45 var(--font); color: var(--ink); }
 .sb-layer button, .sb-layer input, .sb-card, .sb-head, .sb-col-head { pointer-events: auto; }
 .sb-head { position: absolute; left: 44px; top: 32px; width: 900px; display: flex; align-items: center; gap: 12px; }
+.sb-layer[dir="rtl"] .sb-head { left: auto; right: 44px; }
 .sb-head .grow, .sb-card .grow { flex: 1; }
 .sb-sph { width: 18px; height: 18px; display: grid; place-items: center; }
 .sb-head-t { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
@@ -18,18 +19,18 @@
 .sb-btn svg { width: 14px; height: 14px; }
 
 /* a chapter = a column: its number + minute, the slide's title, the AI's one-line gist, then the cards */
-.sb-col { position: absolute; display: flex; flex-direction: column; gap: 12px; transition: left var(--move); }
+.sb-col { position: absolute; display: flex; flex-direction: column; gap: 12px; transition: left var(--move), top var(--move); contain: layout style; }
 .sb-col.enter { animation: sb-col-in 520ms cubic-bezier(.2, .85, .25, 1.02) both; }
 @keyframes sb-col-in { from { opacity: 0; transform: translateX(28px); } }
 .sb-col-head { padding: 0 4px 10px; border-bottom: 1px solid var(--hairline); }
 .sb-num { display: flex; align-items: center; gap: 8px; color: var(--ink-3); font: 600 11px/1 var(--font); letter-spacing: .04em; text-transform: uppercase; }
 .sb-now { display: inline-flex; align-items: center; gap: 5px; color: var(--recording); text-transform: none; letter-spacing: 0; font-weight: 600; }
-.sb-now i { width: 6px; height: 6px; border-radius: 50%; background: var(--recording); animation: sb-pulse 1.6s ease-in-out infinite; }
+.sb-now i { width: 6px; height: 6px; border-radius: 50%; background: var(--recording); animation: sb-pulse 1.6s ease-in-out 3; }   /* a few beats when a part starts, then still */
 @keyframes sb-pulse { 50% { opacity: .35; } }
 .sb-col-head h3 { margin: 8px 0 6px; font: 600 19px/1.2 var(--serif); letter-spacing: -.01em; }
 .sb-gist { margin: 0; color: var(--ink-2); font-size: 13px; line-height: 1.45; }
 .sb-gist.ai { display: block; }
-.sb-gist .sb-mini { display: inline-grid; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; }
+.sb-gist .sb-mini { display: inline-grid; width: 12px; height: 12px; margin-inline-end: 6px; vertical-align: -1px; }
 .sb-gist.wait { color: var(--ink-3); display: flex; align-items: center; }
 .sb-gist.new { animation: sb-gist-in 700ms ease-out both; }
 @keyframes sb-gist-in { from { opacity: 0; filter: blur(3px); } }
@@ -52,11 +53,11 @@
 .sb-card h4.sm { font: 600 14px/1.35 var(--font); }
 .sb-card q { display: block; color: var(--ink); quotes: "“" "”"; }
 .sb-card q b, .sb-card li b { font-weight: 650; background: linear-gradient(transparent 62%, var(--sky-fill) 62%); }
-.sb-card ul { margin: 6px 0 0; padding-left: 16px; }
+.sb-card ul { margin: 6px 0 0; padding-inline-start: 16px; }
 .sb-card li { margin: 3px 0; }
 .sb-card footer { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-height: 22px; }
 .sb-meta { color: var(--ink-3); font-size: 11px; }
-.sb-exam-tag { margin-left: auto; padding: 2px 7px; border-radius: 6px; background: var(--butter-fill); color: var(--ink); font-weight: 600; }
+.sb-exam-tag { margin-inline-start: auto; padding: 2px 7px; border-radius: 6px; background: var(--butter-fill); color: var(--ink); font-weight: 600; }
 
 .sb-chip { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 7px; border: 0; border-radius: 6px; cursor: pointer;
   background: var(--well); color: var(--ink-2); font: 500 11px/1 var(--mono); font-variant-numeric: tabular-nums; transition: background var(--snap), color var(--snap); }
@@ -175,3 +176,135 @@
 .sb-card .sb-acts button[data-sb="more"] { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .sb-writer { transition: opacity 120ms; } .sb-gist .w, .sb-wait { animation: none; } }
 .sb-slide img { display: block; width: 100%; height: auto; }
+
+/* ── a practice lecture (practice.js; the Mac app's dev switch only): the demo bar's look + its sheet ────────────── */
+.sb-practice .sb-speed { display: inline-flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--well); }
+.sb-practice .sb-speed .sb-btn { height: 26px; padding: 0 10px; font-variant-numeric: tabular-nums; }
+.sb-practice .sb-speed .sb-btn.on { background: var(--surface); box-shadow: var(--raise, none); }
+.sb-practice-sheet .sheet { width: 460px; max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); overflow: auto; }
+.sb-practice-sheet h4 { display: flex; align-items: center; gap: 6px; }
+.sb-practice-sheet fieldset { border: 0; margin: 0 0 var(--s-m); padding: 0; }
+.sb-practice-sheet legend { padding: 0; margin-bottom: 4px; color: var(--ink-3); font: 600 11px/16px var(--font); text-transform: uppercase; letter-spacing: .04em; }
+.sb-practice-sheet .opt { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.sb-practice-sheet .opt:hover { background: var(--hover); }
+.sb-practice-sheet .opt span:first-of-type { flex: 1; min-width: 0; }
+.sb-practice-sheet .opt .sec { color: var(--ink-3); font-size: 12px; }
+.sb-practice-sheet .speed { display: flex; gap: var(--s-s); }
+.sb-practice-sheet .speed legend { float: left; width: 100%; }
+
+/* J23 · the course's slides: which slide a part is on, what the slide still promises, the topics still to come */
+.sb-slides { display: inline-flex; align-items: center; gap: 4px; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--ink-3); }
+.sb-slides svg { width: 11px; height: 11px; }
+.sb-plan:empty { display: none; }
+.sb-plan-in { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; border: 1px dashed var(--hairline); }
+.sb-plan-h { color: var(--ink-3); font: 600 11px/1.2 var(--font); }
+.sb-ph { display: flex; flex-direction: column; gap: 1px; color: var(--ink-3); }
+.sb-ph span { font: 600 10px/1.2 var(--font); text-transform: uppercase; letter-spacing: .04em; }
+.sb-ph b { font: 500 13px/1.35 var(--font); color: var(--ink-2); }
+.sb-col.upcoming { opacity: .72; }
+.sb-col.upcoming .sb-col-head h3 { color: var(--ink-2); }
+.sb-later { margin: 4px 0 0; padding-inline-start: 18px; color: var(--ink-2); display: flex; flex-direction: column; gap: 6px; }
+.sb-later .sb-slides { margin-inline-start: 6px; }
+
+/* ── J24: the board in many forms (forms.js) ─────────────────────────────────────────────────────────────────────
+   Cards are one tool among many: a term is a definition written on the paper, "on the exam" is a quote with a
+   highlighter, an example is a list, a lost moment is circled, a question is a speech bubble, a part gets notes, the
+   dates become a timeline, a drop is linked to its term by an arrow. Drops and to-dos stay cards (things people put). */
+.sb-card.f-def, .sb-card.f-list, .sb-card.f-quote { background: none; box-shadow: none; padding: 4px 6px 2px; border-radius: 10px; }
+.sb-card.f-def:hover, .sb-card.f-list:hover, .sb-card.f-quote:hover, .sb-card.f-def:focus-visible, .sb-card.f-list:focus-visible, .sb-card.f-quote:focus-visible { background: var(--hover); box-shadow: none; }
+.sb-card.f-def .sb-kick, .sb-card.f-list .sb-kick { display: none; }
+.sb-card.f-def h4 { display: inline; margin: 0; font: 650 17px/1.35 var(--serif); }
+.sb-card.f-def h4::after { content: " —"; color: var(--ink-3); font-weight: 400; }
+.sb-card.f-def q { display: inline; quotes: none; color: var(--ink); line-height: 1.5; }
+.sb-card.f-def footer, .sb-card.f-list footer, .sb-card.f-quote footer { margin-top: 4px; min-height: 20px; }
+.sb-card.f-list { border-inline-start: 2px solid var(--sky); border-radius: 0 10px 10px 0; padding-inline-start: 12px; }
+.sb-layer[dir="rtl"] .sb-card.f-list { border-radius: 10px 0 0 10px; }
+.sb-card.f-list h4.sm { font: 600 14px/1.35 var(--font); }
+.sb-card.f-quote q { font: 600 17px/1.4 var(--serif); quotes: "“" "”"; }
+.sb-card.f-quote .sb-kick { color: var(--ink-2); }
+.sb-card.k-exam.f-quote { background: none; box-shadow: none; }
+mark.sb-mk { color: inherit; padding: 0 1px; border-radius: 3px; background: linear-gradient(var(--butter), var(--butter)) no-repeat 0 85% / 0% 70%; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.sb-layer[dir="rtl"] mark.sb-mk { background-position: 100% 85%; }
+mark.sb-mk.on { background-size: 100% 70%; }
+:root[data-theme="dark"] mark.sb-mk { background-image: linear-gradient(color-mix(in srgb, var(--butter) 38%, transparent), color-mix(in srgb, var(--butter) 38%, transparent)); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) mark.sb-mk { background-image: linear-gradient(color-mix(in srgb, var(--butter) 38%, transparent), color-mix(in srgb, var(--butter) 38%, transparent)); } }
+.sb-card.f-circle { background: none; box-shadow: none; padding-top: 14px; }
+.sb-card.f-circle .sb-kick { align-self: flex-start; display: inline-flex; padding: 5px 12px 6px; margin: -4px 0 8px -4px; color: var(--ink);
+  border: 1.6px solid var(--coral-deep); border-radius: 52% 46% 55% 44% / 60% 48% 56% 46%; transform: rotate(-2deg); }
+.sb-card.f-circle .sb-kick .dot { display: none; }
+.sb-card.f-bubble { background: var(--well); box-shadow: none; border-radius: 16px 16px 16px 4px; }
+.sb-layer[dir="rtl"] .sb-card.f-bubble { border-radius: 16px 16px 4px 16px; }
+.sb-card.f-bubble::after { content: ""; position: absolute; left: 0; bottom: -7px; width: 14px; height: 8px; background: var(--well); clip-path: polygon(0 0, 100% 0, 0 100%); }
+.sb-layer[dir="rtl"] .sb-card.f-bubble::after { left: auto; right: 0; clip-path: polygon(0 0, 100% 0, 100% 100%); }
+.sb-also { display: inline-flex; align-items: center; gap: 6px; margin: 8px 0 0; padding: 3px 9px 3px 4px; border-radius: 11px; background: var(--well); color: var(--ink-2); font-size: 12px; }
+.sb-also i { width: 16px; height: 16px; border-radius: 50%; background: var(--coral-fill); color: var(--ink); font: 600 9px/16px var(--font); font-style: normal; text-align: center; }
+.sb-chip.mini { height: 16px; padding: 0 5px; margin-inline-start: 6px; font-size: 10px; vertical-align: 1px; }
+
+/* a part's notes: written in one go when the part is over, like someone who knows what to write */
+.sb-notes:empty { display: none; }
+.sb-notes-in { padding: 2px 4px 4px; }
+.sb-notes-h { display: flex; align-items: center; gap: 5px; color: var(--ink-3); font: 600 11px/1 var(--font); letter-spacing: .04em; text-transform: uppercase; margin-bottom: 6px; }
+.sb-notes-h svg { width: 11px; height: 11px; }
+.sb-notes p { position: relative; margin: 0 0 6px; padding-inline-start: 12px; font-size: 13px; line-height: 1.5; color: var(--ink); }
+.sb-notes p::before { content: ""; position: absolute; inset-inline-start: 0; top: .72em; width: 5px; height: 1.5px; border-radius: 1px; background: var(--ink-3); }
+.sb-notes p b { font-weight: 650; }
+
+/* the timeline across the top of the board */
+.sb-time { position: absolute; height: 136px; pointer-events: auto; }
+.sb-time-h { display: flex; align-items: center; gap: 6px; color: var(--ink-3); font: 600 11px/1 var(--font); letter-spacing: .04em; text-transform: uppercase; }
+.sb-time-h svg { width: 11px; height: 11px; }
+.sb-time-line { position: absolute; left: 0; top: 0; width: 100%; height: 60px; overflow: visible; }
+.sb-time-line path { fill: none; stroke: var(--ink-3); stroke-width: 1.5; stroke-linecap: round; }
+.sb-time ol { list-style: none; margin: 0; padding: 0; }
+.sb-tl-item { position: absolute; top: 36px; width: 120px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 3px; }
+.sb-tl-item > i { width: 11px; height: 11px; border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 2px var(--sky); margin-bottom: 4px; }
+.sb-tl-item b { font: 650 13px/1.2 var(--serif); }
+.sb-tl-item span { font-size: 12px; line-height: 1.35; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.sb-tl-item .sb-chip.mini { margin: 2px 0 0; }
+
+/* arrows between a drop and its term */
+.sb-links { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.sb-links .ln { fill: none; stroke: var(--sky); stroke-width: 2; stroke-linecap: round; }
+.sb-links .hd { fill: var(--sky); }
+.sb-links g.drawing .hd { opacity: 0; }
+.sb-links .hd { transition: opacity 200ms; }
+
+/* "Hey Stash": the answer, beside the cards it came from, only for you until you share it */
+.sb-answers:empty { display: none; }
+.sb-answers { display: flex; flex-direction: column; gap: 10px; }
+.sb-answer { position: relative; padding: 14px 16px 12px; border-radius: 16px; background: var(--surface); box-shadow: 0 0 0 1px var(--hairline), var(--lift); pointer-events: auto; }
+.sb-answer.shared { box-shadow: 0 0 0 1px var(--hairline); }
+.sb-answer h4 { margin: 4px 0 10px; font: 600 16px/1.3 var(--serif); }
+.sb-answer p { margin: 0; line-height: 1.5; }
+.sb-answer ul { margin: 0; padding-inline-start: 16px; } .sb-answer li { margin: 3px 0; }
+.sb-ans-t { width: 100%; border-collapse: separate; border-spacing: 0 6px; margin: -6px 0; }
+.sb-ans-t th, .sb-ans-t td { vertical-align: top; padding: 8px 10px; background: var(--well); font-size: 13px; line-height: 1.4; text-align: start; }
+.sb-ans-t th { width: 32%; font-weight: 650; border-radius: 10px 0 0 10px; }
+.sb-ans-t td { border-radius: 0 10px 10px 0; }
+.sb-layer[dir="rtl"] .sb-ans-t th { border-radius: 0 10px 10px 0; } .sb-layer[dir="rtl"] .sb-ans-t td { border-radius: 10px 0 0 10px; }
+.sb-answer footer { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
+.sb-btn.sm { height: 26px; padding: 0 10px; font-size: 12px; } .sb-btn.sm svg { width: 12px; height: 12px; }
+
+/* Stash at work (agent.js): its pointer in Stash's colours while it works; the pill says what it's doing */
+.sb-agent { position: absolute; left: 0; top: 0; z-index: 20; pointer-events: none; opacity: 0; transition: opacity 240ms; }
+.sb-agent.on { opacity: 1; }
+.sb-ag-ptr, .sb-ag-pill { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+.sb-ag-ptr svg { display: block; width: 22px; height: 24px; overflow: visible; filter: drop-shadow(0 1px 2px rgb(var(--shade-rgb) / .28)); }
+.sb-ag-ptr path { stroke: var(--white); stroke-width: 1.5; stroke-linejoin: round; }
+.sb-ag-pill { height: 24px; padding: 0 10px; border-radius: 12px; background: var(--surface); color: var(--ink); font: 500 12px/24px var(--font); white-space: nowrap;
+  box-shadow: var(--float); opacity: 0; transition: opacity 160ms; }
+.sb-ag-pill.on { opacity: 1; }
+/* Stash writing: a moment of thinking (the faint lines shimmer), then the words stream in — no cursor */
+.sb-ag-think .sb-notes-in p::after, .sb-ag-think.sb-notes-in p::after, .sb-card.sb-ag-think q::after, .sb-card.sb-ag-think h4::after, .sb-tl-item.sb-ag-think span::after {
+  background: linear-gradient(90deg, var(--well) 0%, color-mix(in srgb, var(--sky) 35%, var(--well)) 50%, var(--well) 100%) 0 0 / 200% 100%;
+  animation: sb-ag-think 900ms linear infinite; }
+@keyframes sb-ag-think { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.sb-ag-ring { animation: sb-ag-ring 1000ms ease-out 1; }
+@keyframes sb-ag-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--sky) 70%, transparent); } 40% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--sky) 35%, transparent); } 100% { box-shadow: 0 0 0 10px transparent; } }
+.sb-ag-sphere { position: fixed; left: 0; top: 0; z-index: 70; pointer-events: none; opacity: 0; transition: opacity 220ms; will-change: transform; }
+.sb-ag-sphere.on { opacity: 1; }
+.sb-ag-sphere canvas { display: block; filter: drop-shadow(0 2px 5px rgb(var(--shade-rgb) / .22)); }
+@media (prefers-reduced-motion: reduce) { .sb-agent, .sb-ag-sphere { display: none; } }
+/* waiting for Stash's pointer: faint lines where the words will be written */
+.sb-ag-held .sb-notes-in p::after, .sb-ag-held.sb-notes-in p::after, .sb-card.sb-ag-held q::after, .sb-card.sb-ag-held h4::after, .sb-tl-item.sb-ag-held span::after {
+  content: ""; display: block; height: 7px; width: 78%; margin: 5px 0 3px; border-radius: 4px; background: var(--well); }

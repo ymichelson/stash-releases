@@ -1,7 +1,17 @@
 /* Class Hub desk, round 3 (r3.js) — only with ?design=r3. Colours: tokens only (site/hub/tokens.css). Coral and
    butter are never text. Hairline surfaces, three weights, tabular times; nothing moves at rest. */
-:root { --ease-out: cubic-bezier(.23, 1, .32, 1); }
-.r3-app { position: fixed; inset: 0; display: grid; grid-template-columns: 248px minmax(0, 1fr); background: var(--paper); color: var(--ink); }
+:root { --ease-out: cubic-bezier(.23, 1, .32, 1);
+  /* the desk's one spring (critically damped, response .5 s) as a curve, the same numbers r3.js uses */
+  --spring: linear(0, .018, .0632, .125, .1957, .27, .3441, .4157, .4831, .5455, .6024, .6537, .6996, .7404, .7763, .8077, .8352, .8591, .8797, .8976, .9129, .9261, .9373, .9469, .9551, .9621, .9681, .9731, .9773, .9809, .984, .9866, 1); }
+.r3-app { position: fixed; inset: 0; display: grid; grid-template-columns: 248px minmax(0, 1fr); background: var(--paper); color: var(--ink);
+  transition: grid-template-columns 460ms var(--spring); }
+/* the sidebar folds away (⌃⌘S): its column closes on the spring, the content slides under the desk and fades */
+.r3-app.side-off { grid-template-columns: 0 minmax(0, 1fr); }
+.r3-side { min-width: 0; transition: opacity 260ms var(--ease-out), visibility 0s linear 0s; }
+.r3-side > * { min-width: 216px; }
+.r3-app.side-off .r3-side { opacity: 0; visibility: hidden; box-shadow: none; transition: opacity 200ms var(--ease-out), visibility 0s linear 460ms; }
+.r3-sidebtn { flex: none; margin-left: -8px; }
+.r3-sidebtn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* sidebar: lectures, three quiet rows, a note about your desktop */
 .r3-side { box-shadow: inset -1px 0 0 var(--line); padding: var(--s-m) var(--s-m) var(--s-m); gap: 0; }
@@ -236,7 +246,15 @@ html[data-design="r3"] .toast { bottom: 284px; }
    them. The zoom widget stays hidden: the three stops and pinch do that job. */
 .r3-app .navi { display: none; }
 .r3-app .dock { left: 12px; padding: 3px; gap: 0; border-radius: 12px; background: color-mix(in srgb, var(--surface) 82%, transparent);
-  box-shadow: 0 0 0 1px var(--hairline); opacity: .62; transition: opacity 180ms var(--ease-out), box-shadow 180ms var(--ease-out); }
+  box-shadow: 0 0 0 1px var(--hairline); opacity: .9; transition: opacity 180ms var(--ease-out), box-shadow 180ms var(--ease-out), translate 420ms var(--spring); }
+/* at rest the rail waits out of sight (22 Nov): near the left edge, a tool key, a tool that's on, keyboard focus, or a tap
+   on the little tab brings it in on the spring */
+.r3-stage:not(.tools-on) .dock:not(:focus-within) { translate: -64px 0; opacity: 0; pointer-events: none; transition: opacity 160ms var(--ease-out), translate 300ms var(--ease-out); }
+.r3-toolstab { position: absolute; z-index: 45; left: 0; top: 50%; width: 22px; height: 64px; margin-top: -32px; padding: 0; }
+.r3-toolstab::after { content: ""; position: absolute; left: 6px; top: 12px; width: 4px; height: 40px; border-radius: 2px; background: var(--ink-3); opacity: .28; transition: opacity 160ms var(--ease-out); }
+@media (hover: hover) { .r3-toolstab:hover::after { opacity: .6; } }
+.r3-toolstab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 6px; }
+.r3-stage.tools-on .r3-toolstab, .r3-stage[data-zoom="1"] .r3-toolstab, .r3-stage[data-zoom="2"] .r3-toolstab { opacity: 0; pointer-events: none; }
 .r3-app .dock:hover, .r3-app .dock:focus-within { opacity: 1; box-shadow: 0 0 0 1px var(--hairline), 0 8px 20px rgb(var(--shade-rgb) / .08); }
 .r3-app .dock .tool { width: 30px; height: 30px; border-radius: 8px; }
 .r3-app .dock .tool svg { width: 16px; height: 16px; }
@@ -264,3 +282,17 @@ html[data-design="r3"] .toast { bottom: 284px; }
 .r3-menu .sw button[aria-checked="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--ink-2); }
 .r3-menu .sw button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .lessons-empty { margin: 4px 8px 8px; color: var(--ink-2); font-size: 12.5px; line-height: 17px; }
+
+/* zooming into another lecture: its tile grows to fill the stage on the spring (r3.js zoomInto), then fades */
+.r3-portal { position: fixed; z-index: 90; pointer-events: none; transform-origin: 0 0; will-change: transform; }
+.r3-portal > .r3-mini { position: absolute; inset: 0; border-radius: 10px; overflow: hidden; background: var(--paper); box-shadow: 0 0 0 1px var(--hairline);
+  background-image: radial-gradient(circle at 1px 1px, rgb(var(--ink-rgb) / .09) 1px, transparent 1.2px); background-size: 8px 8px; }
+
+/* a shared file (PDF, slides…): its type and name, opened from the right-click menu */
+.pic.filep { height: 100%; padding: 10px; display: flex; flex-direction: column; gap: 4px; background: var(--surface); font-size: 12px; line-height: 16px; }
+.pic.filep .fx { align-self: flex-start; padding: 1px 6px; border-radius: 4px; background: var(--sky-fill); color: var(--sky-text); font-weight: 600; font-size: 10.5px; letter-spacing: .02em; }
+.pic.filep b { font-weight: 500; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; word-break: break-word; }
+.pic.filep .sz { color: var(--ink-2); font-size: 11px; margin-top: auto; }
+
+/* the whiteboard fits the lecture map: it grows / shrinks smoothly and your desktop slides along (r3.js makeRoom) */
+.canvas.r3-fit > .r3-sheet, .canvas.r3-fit > [data-obj] { transition: left 460ms cubic-bezier(.22, .9, .32, 1), top 460ms cubic-bezier(.22, .9, .32, 1), width 460ms cubic-bezier(.22, .9, .32, 1), height 460ms cubic-bezier(.22, .9, .32, 1); }

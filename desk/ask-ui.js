@@ -15,7 +15,10 @@ export function createAsk({ S, h, $, esc, icon, toast, sphere, stamp, bounds }) 
     const l = Object.assign(document.createElement("link"), { rel: "stylesheet", href: new URL("./ask.css", import.meta.url).href });
     l.dataset.ask = "1"; document.head.append(l);
   }
-  const on = canAsk();
+  // the mock server's demo (&demo) answers its one sample question from a recording (smart-board.js demoAnswer), so the
+  // demo shows the real path; everywhere else Ask needs the Mac app
+  const qs = new URLSearchParams(location.search), demo = qs.get("backend") === "mock" && qs.has("demo") && !canAsk();
+  const on = canAsk() || demo;
   let run = 0;   // the latest question; late words for an older one are dropped
 
   const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -59,13 +62,19 @@ export function createAsk({ S, h, $, esc, icon, toast, sphere, stamp, bounds }) 
     const { b, sp } = card(q);
     const a = $(".a", b), mine = ++run;
     if (!ctx.lines.length && !ctx.board.length && !focus) { a.textContent = ASK_WORDS.empty; return; }
+    // J24: a plain question about the lecture is answered ON the board: Stash's sphere points at what it read and writes
+    // the answer beside it, only for you (smart-board.js answer). The bubble just says it's thinking meanwhile.
+    const onBoard = intent === "answer" && !focus && !!S.smart?.answer && !!S.smart.state?.board?.chapters.length;
     a.classList.add("thinking"); a.textContent = "Thinking on this Mac…"; sp.work();
-    const r = await askMac({ mode, lang: askLang(q), question: q, lines: ctx.lines, board: ctx.board, focus },
-      (t) => { if (mine === run) { a.classList.remove("thinking"); a.textContent = t; } });
+    const r = demo ? await S.smart.demoAnswer(q)
+      : await askMac({ mode, lang: askLang(q), question: q, lines: ctx.lines, board: ctx.board, focus },
+        (t) => { if (mine === run && !onBoard) { a.classList.remove("thinking"); a.textContent = t; } });
     sp.done();
     if (mine !== run || !b.isConnected) return;
     a.classList.remove("thinking");
-    if (r.error) { a.textContent = ASK_WORDS[r.error] || ASK_WORDS.busy; a.classList.add("err"); return; }
+    if (r.error) { a.textContent = demo ? "This demo answers one sample question. In the Stash app on a Mac, Stash answers anything about the lecture." : ASK_WORDS[r.error] || ASK_WORDS.busy; a.classList.add("err"); return; }
+    if (onBoard) { close(); if (await S.smart.answer({ q, text: r.text })) return;
+      const nb = card(q).b; $(".a", nb).textContent = r.text; $(".fine", nb).textContent = "Written by Stash's AI on this Mac from the transcript and the board. Nothing was sent. Check it against the lecture."; return offer(nb, intent, r.text, q); }
     a.textContent = r.text;
     $(".fine", b).textContent = "Written by Stash's AI on this Mac from the transcript and the board. Nothing was sent. Check it against the lecture.";
     offer(b, intent, r.text, q);
@@ -132,5 +141,11 @@ export function createAsk({ S, h, $, esc, icon, toast, sphere, stamp, bounds }) 
     $(".do button", b)?.focus({ preventScroll: true });
   }
 
-  return { on, ask, about, close };
+  /** Put a text on the class whiteboard as a note everyone sees (the board's "Share" on a private answer). */
+  function share(text) {
+    if (!S.cv) return false;
+    const c = viewCentre(); S.cv.add(note(text, "class", c.x - 110, c.y - 90), "Shared an answer from Ask Stash");
+    toast("Shared with the class. ⌘Z undoes it."); return true;
+  }
+  return { on, ask, about, close, share };
 }

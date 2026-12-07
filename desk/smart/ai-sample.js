@@ -3,105 +3,93 @@
 export const aiSample = {
   "en": {
     "0": {
-      "title": "Referral Growth Introduction",
-      "gist": "This week focuses on referral growth, contrasting products that grow organically with those that require paid user acquisition.",
+      "title": "Referral growth",
+      "gist": "Today covers referral growth, following last week's topic of activation.",
       "from": [
-        1,
-        2,
-        4
-      ],
-      "ms": 2306
-    },
-    "4": {
-      "title": "Referral Growth and Loops",
-      "gist": "A referral loop occurs when users invite friends who then invite others, creating a repeating cycle that is more important than single campaigns.",
-      "from": [
-        1,
-        2,
         3
       ],
-      "ms": 2824
+      "ms": 771
+    },
+    "3": {
+      "title": "Referral Growth Loop",
+      "gist": "A referral loop is a cycle where users invite friends who then invite others, which creates a slope rather than a spike.",
+      "from": [
+        3,
+        4,
+        6
+      ],
+      "ms": 1421
     },
     "11": {
-      "title": "Measuring a Loop",
-      "gist": "The k-factor is calculated by multiplying the number of invites per user by the join rate, indicating growth if the factor is above one.",
+      "title": "K-factor definition",
+      "gist": "The k-factor is the number of invites per user times the join rate; a k-factor above one means growth.",
       "from": [
         2,
         3,
-        5
+        6
       ],
-      "ms": 2402
+      "ms": 1110
     },
     "16": {
-      "title": "Two-Sided Rewards Effect",
-      "gist": "Adding a reward for both sender and friend increased the friend join rate and the number of invites per user.",
+      "title": "Two-sided reward",
+      "gist": "A two-sided reward increased the join rate from 32% to 40% while the invite rate increased from two to almost three.",
       "from": [
         1,
-        2,
-        3
+        3,
+        4
       ],
-      "ms": 2420
+      "ms": 1403
     },
     "23": {
       "title": "Referral vs Paid Acquisition",
-      "gist": "Referral users have a lower customer acquisition cost and better retention because a friend's recommendation increases conversion and user longevity.",
+      "gist": "Referral users have a lower CAC than paid users because they convert better and stay longer.",
       "from": [
         1,
         2,
         3
       ],
-      "ms": 2591
+      "ms": 1069
     },
     "29": {
       "title": "Referral Growth Loop",
-      "gist": "To increase referral growth, lower sharing friction by simplifying steps and ensuring the message sounds authentic.",
+      "gist": "Lowering friction and designing the loop is key to referral growth, as virality is the result.",
       "from": [
-        1,
         3,
-        4
+        4,
+        6
       ],
-      "ms": 2274
-    },
-    "36": {
-      "title": "Product Loop Estimation",
-      "gist": "Sketch a loop for a product and estimate its k-factor using real numbers or guesses.",
-      "from": [
-        1,
-        2,
-        3
-      ],
-      "ms": 1950
+      "ms": 1280
     }
   },
   "he": {
     "0": {
       "title": "גמישות ביקוש",
-      "gist": "גמישות מודדת את שינוי הכמות המבוקשת כתגובה לשינוי במחיר.",
+      "gist": "גמישות מודדת את שינוי הכמות המבוקשת עם שינוי המחיר; גמישות גדולה מ-1 היא ביקוש גמיש.",
       "from": [
+        1,
         4,
-        5,
-        6
+        5
       ],
-      "ms": 4525
+      "ms": 1644
     },
     "7": {
       "title": "גמישות קשתית",
-      "gist": "גמישות קשתית היא שינוי באחוזים בין שתי נקודות על עקומה, המחושב לפי הממוצע.",
+      "gist": "גמישות קשתית היא שינוי באחוזים בין שתי נקודות על העקומה, והיא מראה ביקוש גמיש.",
       "from": [
-        1,
         2,
-        3
+        3,
+        4
       ],
-      "ms": 2785
+      "ms": 1402
     },
     "13": {
       "title": "גמישות קשתית",
-      "gist": "גמישות קשתית היא שינוי באחוזים בין שתי נקודות, והשימוש בממוצע הוא חיוני.",
+      "gist": "גמישות קשתית היא שינוי באחוזים בין שתי נקודות, והשימוש בממוצע הוא קריטי.",
       "from": [
         1,
         2
       ],
-      "ms": 2587
+      "ms": 1200
     }
   }
 };

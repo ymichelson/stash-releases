@@ -34,6 +34,7 @@ const P = {
   compare: '<rect x="1.8" y="3" width="5.6" height="10" rx="1.2"/><rect x="8.6" y="3" width="5.6" height="10" rx="1.2"/>',
   calendar: '<rect x="2.2" y="3.2" width="11.6" height="10.6" rx="1.8"/><path d="M2.2 6.6h11.6M5.4 1.8v2.6M10.6 1.8v2.6"/>',
   exam: '<path d="M4 2.5h8v11H4z"/><path d="M6 5.5h4M6 8h4M6 10.5h2.4"/>',
+  sidebar: '<rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2"/><path d="M6.2 2.8v10.4"/>',
   layout: '<rect x="1.8" y="2.6" width="5.4" height="5" rx="1"/><rect x="8.8" y="2.6" width="5.4" height="10.8" rx="1"/><rect x="1.8" y="9.2" width="5.4" height="4.2" rx="1"/>',
   follow: '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2"/>',
   eye: '<path d="M1.6 8s2.4-4.4 6.4-4.4S14.4 8 14.4 8 12 12.4 8 12.4 1.6 8 1.6 8z"/><circle cx="8" cy="8" r="1.9"/>',

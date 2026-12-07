@@ -1,4 +1,5 @@
-// The lecture map (classhub/DECISIONS.md J21, ?board=smart): the class whiteboard builds itself from the lecture.
+// The lecture map (classhub/DECISIONS.md J21; the class whiteboard by default since 23 Nov, off: ?board=plain or the Mac's
+// classhub.lectureMap = false): the class whiteboard builds itself from the lecture.
 // Parts of the lecture become columns; under each, the lecturer's own words become cards — terms, examples, "likely on
 // the exam", where people got lost and when it was explained again, questions, to-dos and the class's drops. Every card
 // opens its minute. After class the same map is the study sheet.
@@ -11,22 +12,41 @@
 // Motion (docs/design/smart-board-2026-11/RESEARCH-live-ai.md): a card makes room, then rises in; one thing at a time;
 // the AI writes at reading speed with the colour sphere where it writes; everything is still at rest.
 // desk.js: createSmartBoard(api) → prepare(classId) before the canvas, ready() after a load, update() on changes.
-import { buildBoard, studySheet, fmt } from "./builder.js";
+import { buildBoard, studySheet, mapRecap, fmt, columnX, columnSpan, terms } from "./builder.js";
 import { lecture as enLecture, hebrewLecture } from "./lecture.js";
+import { IPHONE_DEMO } from "./practice-lectures.js";   // &lecture=iphone: "The story of the iPhone" (no recorded AI answers)
 import { aiSample } from "./ai-sample.js";
 import { pickWriter } from "./ai-writer.js";
+import { contextBoard, createFollower, slideNote } from "./context.js";   // J23: the course's syllabus + this week's slides
+import { findContext } from "./course-files.js";
+import { enrich, formOf } from "./forms.js";          // J24: the board in many forms (notes, a timeline, arrows, marked quotes…)
+import { createAgent } from "./agent.js";            // J24: Stash at work — the pointer while it works, the sphere while it answers
+import { boardV2On, createBoardV2 } from "./v2/board-v2.js";   // J26: the class board v2 — prepared from the slides, revealed live (?board=v2)
+import { IPHONE_SLIDES, photoTimes, slidePhotoCanvas } from "./v2/practice-slides.js";
+import { slidePages } from "./course-files.js";
 
-const COL = 272, GAP = 28, PAD = 44, TOP = 112;
+const COL = 272, GAP = 28, PAD = 44, TOP = 112, TL_H = 150;   // TL_H: room for the timeline above the parts
 const SHEET_W = PAD * 2 + 7 * COL + 6 * GAP;
 const SHEET = { x: 1120 - SHEET_W, y: 0, w: SHEET_W, h: 900 };   // grows to the left: its right edge stays where r3 puts your desktop
 const WORD_MS = 190;                                              // the AI writes at reading speed (~5 words a second)
 const NUM = /(\b\d[\d.,]*%?|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty(?:-two)?|thirty-eight|forty|fifty|hundred|percent|half|a fifth|twice)\b)/gi;
 
+/** Is the lecture map the class whiteboard? Yes, unless switched off: `?board=plain` (or `?board=classic`), or the Mac
+ *  app's `classhub.lectureMap` = false (it puts `lectureMap: false` in DESK_CONFIG). `?board=smart` always turns it on. */
+export function lectureMapOn({ params, config } = {}) {
+  const b = params?.get?.("board");
+  if (b === "smart") return true;
+  if (b === "plain" || b === "classic") return false;
+  return config?.lectureMap !== false;
+}
+
 export function createSmartBoard(api) {
   const { S, h, $, $$, esc, icon, sphere, toast } = api;
   const params = new URLSearchParams(location.search);
   const demoLang = params.get("demo") === "he" ? "he" : "en";
-  const SAMPLE = demoLang === "he" ? hebrewLecture : enLecture;
+  let SAMPLE = params.get("lecture") === "iphone" ? IPHONE_DEMO[demoLang] : demoLang === "he" ? hebrewLecture : enLecture;
+  // &lecture=finance: the real MIT lecture with its slides (a developer's copy only: make-practice.mjs --dev; never published)
+  const sampleReady = params.get("lecture") === "finance" ? import(new URL(["practice", "real.js"].join("-"), import.meta.url).href).then((m) => { SAMPLE = m.FINANCE_DEMO; }).catch(() => {}) : Promise.resolve();
   const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (!document.querySelector("link[data-sb]")) { const l = Object.assign(document.createElement("link"), { rel: "stylesheet", href: new URL("./smart.css", import.meta.url).href });
     l.setAttribute("data-sb", ""); document.head.append(l); }
@@ -34,19 +54,35 @@ export function createSmartBoard(api) {
   const SB = { sid: null, map: { hidden: [], questions: [], gists: [], lost: [], ai_on: false }, board: null, inp: null, el: null,
     seen: new Set(), sig: new Map(), streams: new Map(), shown: new Set(), showHidden: new Set(), writing: null, failed: new Map(),
     writer: null, writerEl: null, mapT: 0, offNotice: null, room: null, follow: params.has("demo"), lastCol: -1,
+    also: {}, tlSeen: new Set(), linkSeen: new Set(), answers: [],
+    ctx: null, ctxKey: null, ctxFor: null, follower: null, ctxAt: 0, ctxBusy: false,
     demo: { clock: -1, playing: false, speed: Number(params.get("speed")) || 36, sent: 0, drops: new Set(), marks: new Set(), asks: new Set(), people: null } };
 
+  // Stash at work (agent.js): new things on the board are written / drawn by Stash's pointer while the lecture is live
+  const agent = createAgent({ layer: () => SB.el, sphere, live: () => S.session?.state === "live" });
+  // J26 board v2: the same input, drawn as the ideal board (smart/v2/); the lecture map's columns stay off meanwhile
+  const V2 = boardV2On({ params, config: globalThis.DESK_CONFIG }) ? createBoardV2({ S, h, $, $$, esc, icon, sphere, params, layer: () => SB.el,
+    resheet: (o) => api.resheet?.(o), openAt: (t) => openTranscriptAt(t), photoText: (d) => SB.demo.ocr?.get(d.id) || null,
+    slides: () => slidePages(S, { fileUrl: (p) => S.be.fileUrl(p) }) }) : null;
+  const topY = () => TOP + (SB.board?.timeline?.length ? TL_H : 0);
+
   // ── setup ───────────────────────────────────────────────────────────────────────────────────────────────────
-  // a whiteboard wide enough for a lecture's parts (the r3 sheet reads its size from this key once, at load)
+  // The whiteboard fits what's on it (r3.js sheet() asks extent(): it grows and shrinks with the map, the desk around it
+  // makes room). Before 23 Nov this saved a fixed 7-column sheet for every class; that saved size is dropped here.
   function prepare(classId) {
     try { const k = `classhub-r3-sheet:${classId}`, cur = JSON.parse(localStorage.getItem(k) || "null");
-      if (!cur || cur.w < SHEET.w || cur.x > SHEET.x) localStorage.setItem(k, JSON.stringify(SHEET)); } catch { /* private window */ }
+      if (cur && cur.w === SHEET.w && cur.x === SHEET.x && cur.h === SHEET.h) localStorage.removeItem(k); } catch { /* private window */ }
   }
   function mount() {
     const world = $(".surface .canvas"), sheet = world && $(".r3-sheet", world);
     if (!sheet) return false;
     if (SB.el?.isConnected) return true;
     SB.el = h(`<div class="sb-layer" aria-label="The lecture map: built from the lecture"></div>`);
+    // a column's height changes as Stash writes into it: the sheet refits and the arrows follow — only when something
+    // actually changed size (nothing is measured at rest or on every transcript line)
+    SB.ro?.disconnect(); SB.colH = new WeakMap();
+    SB.ro = new ResizeObserver((es) => { for (const e of es) SB.colH.set(e.target, e.borderBoxSize?.[0]?.blockSize ?? e.target.offsetHeight);
+      if (SB.roF) return; SB.roF = requestAnimationFrame(() => { SB.roF = 0; grow2fit(); if (SB.board?.links?.length) links(SB.board, true); }); });
     sheet.after(SB.el); SB.seen.clear(); SB.sig.clear(); SB.writerEl = null;
     SB.el.addEventListener("pointerdown", (e) => { if (e.target.closest(".sb-card, .sb-head, .sb-col-head, .sb-foot, button, input")) e.stopPropagation(); });
     SB.el.addEventListener("click", onClick);
@@ -59,7 +95,7 @@ export function createSmartBoard(api) {
   function ready() {
     if (!mount()) return;
     const sid = S.sync?.sessionId || null;
-    if (sid !== SB.sid) { SB.sid = sid; SB.map = { hidden: [], questions: [], gists: [], lost: [], ai_on: false }; SB.shown.clear(); SB.streams.clear(); SB.failed.clear(); }
+    if (sid !== SB.sid) { SB.sid = sid; SB.map = { hidden: [], questions: [], gists: [], lost: [], ai_on: false }; SB.shown.clear(); SB.streams.clear(); SB.failed.clear(); loadAnswers(); }
     if (S.room && S.room !== SB.room) { SB.offNotice?.(); SB.room = S.room;
       SB.offNotice = S.room.onNotice((p) => { if (p.session_id === SB.sid && (p.kind === "map" || p.kind === "marks")) loadMapSoon(); }); }
     SB.writer ||= pickWriter({ params, sample: sampleAnswers() });
@@ -85,7 +121,10 @@ export function createSmartBoard(api) {
         title: it.title || it.body || "", url: it.url, item: it }; });
     const ai = {}; for (const g of SB.map.gists || []) ai[String(g.part)] = { title: g.title, gist: g.gist, sources: (g.sources || []).map(String) };
     const lang = lines.filter((l) => /[א-ת]/.test(l.text)).length > lines.length / 2 ? "he" : "en";
-    return { lines, live, lang, drops, ai, focus: [], lostMoments: SB.map.lost || [], questions: (SB.map.questions || []).map((q) => ({ ...q })) };
+    // a practice lecture's made-up classmates (smart/practice.js; on this screen only)
+    const ex = S.practice?.extra?.() || { lost: [], questions: [] };
+    return { lines, live, lang, drops, ai, focus: [], lostMoments: [...(SB.map.lost || []), ...ex.lost],
+      questions: [...(SB.map.questions || []), ...ex.questions].map((q) => ({ ...q })) };
   }
 
   function update() {
@@ -97,9 +136,27 @@ export function createSmartBoard(api) {
     if (live && !SB.poll) SB.poll = setInterval(() => { if (!document.hidden) loadMap(); }, 15000);
     if (!live && SB.poll) { clearInterval(SB.poll); SB.poll = 0; }
     const inp = input();
-    SB.inp = inp; SB.board = buildBoard(inp);
+    if (Date.now() - SB.ctxAt > 15_000 || SB.ctxFor !== SB.sid) loadContext();
+    SB.inp = inp; SB.board = enrich(SB.ctx && params.get("context") !== "off" ? contextBoard(inp, SB.ctx, SB.follower) : buildBoard(inp), inp.lines, { lang: inp.lang });
+    if (V2) { const sheet = $(".r3-sheet"); if (sheet) Object.assign(SB.el.style, { left: `${parseFloat(sheet.style.left) || 0}px`, top: `${parseFloat(sheet.style.top) || 0}px`, width: `${sheetW()}px` });
+      V2.update(inp); grow2fit(); writeNext(); return; }
     draw(SB.board, inp);
     writeNext();
+  }
+
+  // ── the course's material (J23): the syllabus + this week's slides the class shared (course-files.js) ─────────────
+  // Found again every 15 s (a slide deck dropped mid-lecture counts); a new lecture or new material starts the slide-
+  // following again. Everyone reads the same files the same way, so everyone sees the same board.
+  async function loadContext() {
+    if (SB.ctxBusy) return; SB.ctxBusy = true; SB.ctxAt = Date.now();
+    try {
+      await sampleReady;
+      const practice = S.practice?.context?.() || (params.has("demo") && SAMPLE.context ? { id: "demo", ...SAMPLE.context } : null);
+      const r = await findContext(S, { fileUrl: (p) => S.be.fileUrl(p), title: S.session?.title || "", practice });
+      const key = r ? `${SB.sid}|${r.key}` : null;
+      if (key !== SB.ctxKey) { SB.ctxKey = key; SB.ctx = r?.ctx?.units?.length ? r.ctx : null; SB.follower = SB.ctx ? createFollower(SB.ctx) : null; SB.ctxFor = SB.sid; update(); }
+      SB.ctxFor = SB.sid;
+    } catch { /* no material: the board runs on the transcript alone */ } finally { SB.ctxBusy = false; }
   }
 
   // ── the AI: the computer that is transcribing writes each part's summary once the part is over ───────────────────
@@ -113,7 +170,8 @@ export function createSmartBoard(api) {
     const part = ch.id.slice(3), lines = SB.inp.lines.filter((l) => l.t_ms >= ch.t_ms && l.t_ms < ch.end_ms);
     if (lines.length < 2) return;
     SB.writing = part; stream(part, "", false); update();
-    const r = await SB.writer.write(lines, SB.inp.lang, (p) => { if (p.gist) stream(part, p.gist, false); }).catch(() => null);
+    const slide = SB.ctx && ch.unit != null ? slideNote(SB.ctx, ch.unit) : "";   // the slide on screen during the part, as context
+    const r = await SB.writer.write(lines, SB.inp.lang, (p) => { if (p.gist) stream(part, p.gist, false); }, { slide }).catch(() => null);
     let ok = false;
     if (r) {
       stream(part, r.gist, true);
@@ -153,32 +211,40 @@ export function createSmartBoard(api) {
       if (sphere) { SB.writerSph = sphere(18); SB.writerEl.append(SB.writerSph.cv); } }
     if (!on || !target || !SB.streams.size) { SB.writerEl.classList.remove("on"); SB.writerSph?.done(); return; }
     const lr = SB.el.getBoundingClientRect(), tr = target.getBoundingClientRect(), z = S.cv?.C.cam.z || 1;
-    SB.writerEl.style.transform = `translate(${(tr.left - lr.left) / z - 26}px, ${(tr.top - lr.top) / z}px)`;
+    const x = SB.el.dir === "rtl" ? (tr.right - lr.left) / z + 8 : (tr.left - lr.left) / z - 26;   // before the text, either way
+    SB.writerEl.style.transform = `translate(${x}px, ${(tr.top - lr.top) / z}px)`;
     if (!SB.writerEl.classList.contains("on")) { SB.writerEl.classList.add("on"); SB.writerSph?.work(); }
   }
 
+  const sheetW = () => parseFloat($(".r3-sheet")?.style.width) || SHEET.w;
+  const geo = () => ({ lang: SB.inp?.lang || "en", width: sheetW(), col: COL, gap: GAP, pad: PAD });
   // ── drawing ───────────────────────────────────────────────────────────────────────────────────────────────────
   const hiddenSet = () => new Set((SB.map.hidden || []).map((x) => x.card));
   function draw(board, inp) {
     const sheet = $(".r3-sheet"); if (!sheet) return;
-    Object.assign(SB.el.style, { left: `${parseFloat(sheet.style.left) || 0}px`, top: `${parseFloat(sheet.style.top) || 0}px` });
+    Object.assign(SB.el.style, { left: `${parseFloat(sheet.style.left) || 0}px`, top: `${parseFloat(sheet.style.top) || 0}px`, width: `${sheetW()}px` });
+    // a Hebrew lecture reads right to left: columns from the right, text and headers right-aligned
+    SB.el.dataset.lang = inp.lang; SB.el.dir = inp.lang === "he" ? "rtl" : "ltr";
     head(board, inp);
     const hidden = hiddenSet(), first = !SB.seen.size;
     const cols = $$(".sb-col", SB.el), byId = new Map(cols.map((e) => [e.dataset.id, e])), keep = new Set();
-    let stagger = 0;
+    let stagger = 0; const fresh = [];
+    // a classmate's note that repeats a card folds into that card ("Lior noted this too")
+    const echoes = board.echoes || {}; SB.also = {};
+    for (const [, e] of Object.entries(echoes)) (SB.also[e.to] ||= []).push(e.who);
     board.chapters.forEach((ch, i) => {
       keep.add(ch.id);
       let col = byId.get(ch.id);
-      if (!col) { col = h(`<section class="sb-col" data-id="${esc(ch.id)}" aria-label="Part ${ch.n}"><header class="sb-col-head"></header><div class="sb-cards"></div><footer class="sb-foot"></footer></section>`);
-        SB.el.append(col); if (!reduce() && !first) col.classList.add("enter"); }
-      Object.assign(col.style, { left: `${PAD + i * (COL + GAP)}px`, top: `${TOP}px`, width: `${COL}px` });
+      if (!col) { col = h(`<section class="sb-col" data-id="${esc(ch.id)}" aria-label="Part ${ch.n}"><header class="sb-col-head"></header><div class="sb-answers"></div><div class="sb-notes"></div><div class="sb-cards"></div><div class="sb-plan"></div><footer class="sb-foot"></footer></section>`);
+        SB.el.append(col); SB.ro?.observe(col); if (!reduce() && !first) col.classList.add("enter"); }
+      Object.assign(col.style, { left: `${columnX(i, geo())}px`, top: `${topY()}px`, width: `${COL}px` });
       col.classList.toggle("open", ch.open);
       const part = ch.id.slice(3), streaming = SB.streams.has(part);
-      const hs = JSON.stringify([ch.title, ch.gist, ch.by, ch.open, streaming]);
+      const hs = JSON.stringify([ch.title, ch.gist, ch.by, ch.open, streaming, ch.slides]);
       const hd = $(".sb-col-head", col);
       if (hd.dataset.sig !== hs) {
         hd.dataset.sig = hs;
-        hd.innerHTML = `<div class="sb-num"><span>Part ${ch.n}</span>${chip(ch.t_ms)}${ch.open ? `<span class="sb-now"><i></i>Now</span>` : ""}</div>
+        hd.innerHTML = `<div class="sb-num"><span>Part ${ch.n}</span>${chip(ch.t_ms)}${slideTag(ch.slides)}${ch.open ? `<span class="sb-now"><i></i>Now</span>` : ""}</div>
           <h3 dir="auto">${esc(ch.title)}</h3>
           ${ch.open ? `<p class="sb-gist wait">Listening…</p>`
             : streaming ? `<p class="sb-gist ai writing"></p>`
@@ -188,29 +254,86 @@ export function createSmartBoard(api) {
       }
       const list = $(".sb-cards", col), have = new Map($$(".sb-card:not(.gone)", list).map((e) => [e.dataset.id, e]));
       const showing = SB.showHidden.has(ch.id);
-      const els = ch.cards.filter((c) => !hidden.has(c.id) || showing).map((cd) => {
-        const isHidden = hidden.has(cd.id), sig = JSON.stringify([cd, isHidden, ticks().filter((t) => t.startsWith(cd.id))]);
+      const els = ch.cards.filter((c) => (!hidden.has(c.id) || showing) && !echoes[c.id]).map((cd) => {
+        const isHidden = hidden.has(cd.id), sig = JSON.stringify([cd, isHidden, ticks().filter((t) => t.startsWith(cd.id)), SB.also[cd.id]]);
         const el = have.get(cd.id);
         if (el && SB.sig.get(cd.id) === sig) return el;
         const was = el && SB.sig.get(cd.id);
         const nel = h(card(cd, isHidden)); SB.sig.set(cd.id, sig);
         if (el) el.replaceWith(nel);
-        if (!SB.seen.has(cd.id)) { SB.seen.add(cd.id); if (!first) nel.dataset.enter = String(stagger++); }
+        if (!SB.seen.has(cd.id)) { SB.seen.add(cd.id); if (!first) { nel.dataset.enter = String(stagger++); fresh.push(nel); } }
         else if (was && cd.answer && !JSON.parse(was)[0].answer && !reduce()) nel.classList.add("flip");
         if (cd.kind === "drop" && cd.drop.kind === "slide") requestAnimationFrame(() => api.fillImages?.(nel));
         return nel;
       });
-      for (const [, el] of have) if (!els.includes(el) && el.isConnected) collapse(el);
+      for (const [id, el] of have) if (!els.includes(el) && el.isConnected) {
+        // folded into another card: Stash's pointer goes to it, then it tucks away
+        if (echoes[id] && !first) agent.add({ kind: "tidy", label: "Tidying a repeat", target: el, after: () => collapse(el) }); else collapse(el); }
       els.forEach((e, k) => { const at = [...list.children].filter((x) => !x.classList.contains("gone"))[k]; if (at !== e) list.insertBefore(e, at || null); });
+      const an = $(".sb-answers", col), mineHere = SB.answers.filter((a) => a.col === ch.id), as = JSON.stringify(mineHere.map((a) => [a.id, a.shared]));
+      if (an && an.dataset.sig !== as) { an.dataset.sig = as; an.innerHTML = mineHere.map(answerHtml).join(""); }
+      // the part's notes: the key lines no card shows, written in one go when the part is over (forms.js partNotes)
+      const nt = $(".sb-notes", col), ns = JSON.stringify(ch.notes || []);
+      if (nt && nt.dataset.sig !== ns) { const had = nt.dataset.sig && nt.dataset.sig !== "[]"; nt.dataset.sig = ns; nt.innerHTML = notesHtml(ch.notes || []);
+        if (!first && !had && ch.notes?.length) fresh.push(nt); }
+      // what the slides promise and the lecturer hasn't explained yet (J23): dim, it fills when it's said
+      const pl = $(".sb-plan", col), ps = JSON.stringify(ch.plan || []);
+      if (pl && pl.dataset.sig !== ps) { pl.dataset.sig = ps; pl.innerHTML = planHtml(ch.plan || [], ch.open); }
       const nh = ch.cards.filter((c) => hidden.has(c.id)).length;
       const foot = $(".sb-foot", col), fs = `${nh}|${showing}`;
       if (foot.dataset.sig !== fs) { foot.dataset.sig = fs; foot.innerHTML = nh ? `<button type="button" class="sb-link" data-sb="hidden">${showing ? "Hide them again" : `${nh} hidden · Show`}</button>` : ""; }
     });
+    upcoming(board, keep, byId);
     for (const [id, el] of byId) if (!keep.has(id)) el.remove();
-    // new cards: room first, then the card rises in, one after another
-    for (const el of $$(".sb-card[data-enter]", SB.el)) { const k = Number(el.dataset.enter); delete el.dataset.enter; grow(el, k); }
+    grow2fit();
+    timeline(board, first, fresh);
+    // new things: while the lecture is live, Stash's pointer writes each one where it lands (agent.js); otherwise the
+    // old motion: room first, then it rises in
+    const working = S.session?.state === "live" && !reduce();
+    for (const el of $$(".sb-card[data-enter]", SB.el)) { const k = Number(el.dataset.enter); delete el.dataset.enter; if (!working) grow(el, k); }
+    if (working) for (const el of fresh) work(el);
+    // arrows: drawn again only when the set of links changed (the ResizeObserver redraws them when cards move)
+    const ls = JSON.stringify(board.links || []); if (ls !== SB.linksSig || first) { SB.linksSig = ls; requestAnimationFrame(() => links(board, first)); }
     const n = board.chapters.length - 1;
     if (SB.follow && SB.demo.playing && n >= 0 && n !== SB.lastCol) { SB.lastCol = n; followTo(n); }
+  }
+  // the topics the slides still have to come (J23): the next three as dim columns, the rest listed in one
+  function upcoming(board, keep, byId) {
+    const up = board.upcoming || [], n0 = board.chapters.length, show = up.slice(0, 3), rest = up.slice(3);
+    const cols = [...show.map((u) => ({ id: `up:${u.id}`, u })), ...(rest.length ? [{ id: "up:later", rest }] : [])];
+    cols.forEach((c, k) => {
+      keep.add(c.id);
+      let col = byId.get(c.id);
+      if (!col) { col = h(`<section class="sb-col upcoming" data-id="${esc(c.id)}" aria-label="Coming up in the slides"></section>`); SB.el.append(col); SB.ro?.observe(col); }
+      Object.assign(col.style, { left: `${columnX(n0 + k, geo())}px`, top: `${topY()}px`, width: `${COL}px` });
+      const sig = JSON.stringify([c.u?.label, c.u?.slides, c.rest?.map((u) => u.label), k]);
+      if (col.dataset.sig === sig) return;
+      col.dataset.sig = sig;
+      col.innerHTML = c.u ? `<header class="sb-col-head"><div class="sb-num"><span>${k ? "Later" : "Next"} in the slides</span>${slideTag(c.u.slides)}</div>
+          <h3 dir="auto">${esc(c.u.label)}</h3><p class="sb-gist">Prepared from this week's slides. It fills in when the lecturer gets here.</p></header>${planHtml(c.u.plan, false, true)}`
+        : `<header class="sb-col-head"><div class="sb-num"><span>Still to come</span></div><h3>${c.rest.length} more topics</h3></header>
+          <ol class="sb-later">${c.rest.slice(0, 12).map((u) => `<li dir="auto">${esc(u.label)}${slideTag(u.slides)}</li>`).join("")}${c.rest.length > 12 ? "<li>…</li>" : ""}</ol>`;
+    });
+  }
+  const slideTag = (sl) => sl?.length ? `<span class="sb-slides" title="The course's slides">${icon("photo", "xs")}${sl.length > 1 ? `Slides ${sl[0]}–${sl.at(-1)}` : `Slide ${sl[0]}`}</span>` : "";
+  function planHtml(plan, open, all = false) {
+    if (!plan.length) return "";
+    const what = { term: "Term", example: "Example", diagram: "Diagram" };
+    return `<div class="sb-plan-in"><span class="sb-plan-h">${all ? "On the slides" : open ? "On the slide · waiting for the lecturer" : "On the slide · not explained in class"}</span>
+      ${plan.map((p) => `<div class="sb-ph k-${p.what}"><span>${what[p.what]}</span><b dir="auto">${esc(p.title)}</b></div>`).join("")}</div>`;
+  }
+  // the whiteboard holds every column (r3.js asks for this): the sheet grows instead of the map spilling over its edge
+  function extent() {
+    if (V2) return V2.extent();
+    const b = SB.board; if (!b || !SB.el) return null;
+    const up = b.upcoming?.length || 0, n = b.chapters.length + Math.min(3, up) + (up > 3 ? 1 : 0);
+    const tall = Math.max(0, ...$$(".sb-col", SB.el).map((c) => SB.colH?.get(c) ?? c.offsetHeight));
+    return { w: PAD * 2 + n * COL + Math.max(0, n - 1) * GAP, h: topY() + tall + 60, rtl: SB.inp?.lang === "he" };
+  }
+  function grow2fit() {
+    const e = extent(); if (!e) return;
+    const key = `${e.w}|${Math.round(e.h / 40)}`;
+    if (key !== SB.extentKey) { SB.extentKey = key; api.resheet?.({ fit: true }); }
   }
   function grow(el, k) {
     if (reduce()) return;
@@ -246,18 +369,132 @@ export function createSmartBoard(api) {
   function followTo(i) {
     const sheet = $(".r3-sheet"); if (!sheet || !S.cv) return;
     const sx = parseFloat(sheet.style.left) || 0, sy = parseFloat(sheet.style.top) || 0, from = Math.max(0, i - 2);
-    S.cv.fitTo([{ x: sx + PAD + from * (COL + GAP) - 24, y: sy, w: (i - from + 1) * (COL + GAP) + 24, h: 760 }], { pad: 32, maxZ: 1.05, ms: reduce() ? 0 : 900 });
+    const span = columnSpan(from, i, geo());
+    S.cv.fitTo([{ x: sx + span.x - 24, y: sy, w: span.w + 48, h: 760 }], { pad: 32, maxZ: 1.05, ms: reduce() ? 0 : 900 });
   }
   function overview() {
     const sheet = $(".r3-sheet"); if (!sheet || !S.cv) return;
     const sx = parseFloat(sheet.style.left) || 0, sy = parseFloat(sheet.style.top) || 0;
-    const hgt = Math.max(...$$(".sb-col", SB.el).map((c) => c.offsetHeight), 500) + TOP + 40;
-    S.cv.fitTo([{ x: sx, y: sy, w: PAD * 2 + Math.max(4, SB.board?.chapters.length || 0) * (COL + GAP), h: hgt }], { pad: 24, maxZ: 1, ms: reduce() ? 0 : 1100 });
+    const hgt = Math.max(...$$(".sb-col", SB.el).map((c) => c.offsetHeight), 500) + topY() + 40;
+    const span = columnSpan(0, Math.max(4, SB.board?.chapters.length || 0) - 1, geo());
+    S.cv.fitTo([{ x: sx + span.x - PAD, y: sy, w: span.w + PAD * 2, h: hgt }], { pad: 24, maxZ: 1, ms: reduce() ? 0 : 1100 });
+  }
+
+  // ── the board's other forms (J24): notes, a timeline, arrows — and Stash writing each one ─────────────────────
+  const notesHtml = (notes) => notes.length ? `<div class="sb-notes-in"><span class="sb-notes-h">${icon("note", "xs")}Notes</span>
+    ${notes.map((n) => `<p dir="auto">${esc(n.text).replace(NUM, "<b>$1</b>")}<button type="button" class="sb-chip mini" data-t="${n.t_ms}" aria-label="Open the lecture at ${fmt(n.t_ms)}">${fmt(n.t_ms)}</button></p>`).join("")}</div>` : "";
+  const LABEL = { term: "Writing a term", example: "Writing the example", exam: "Writing what's on the exam", lost: "Circling where people got lost",
+    question: "Adding a question", asked: "Noting the lecturer's question", todo: "Adding a to-do", drop: "Placing a drop", slide: "Placing a slide" };
+  function work(el) {
+    if (el.classList.contains("sb-notes")) { const n = $(".sb-notes-in", el); if (n) agent.add({ kind: "write", label: "Writing notes", target: el, node: n }); return; }
+    if (el.classList.contains("sb-tl-item")) return agent.add({ kind: "write", label: "Adding to the timeline", target: el, node: el });
+    const kind = [...el.classList].find((c) => c.startsWith("k-"))?.slice(2);
+    if (kind === "drop") { grow(el, 0); return agent.add({ kind: "tidy", label: LABEL.drop, target: el }); }
+    agent.add({ kind: "write", label: LABEL[kind] || "Writing", target: el, node: el });
+    const mk = $("mark.sb-mk", el); if (mk) { mk.classList.remove("on"); agent.add({ kind: "sweep", label: "Likely on the exam", target: el, mark: mk }); }
+  }
+  // the dates the lecturer named, in date order, across the top of the board (forms.js timeline)
+  function timeline(board, first, fresh) {
+    const tl = board.timeline || []; let el = $(".sb-time", SB.el);
+    if (!tl.length) { el?.remove(); return; }
+    const n = board.chapters.length, span = columnSpan(0, Math.max(3, n - 1), geo()), rtl = SB.el.dir === "rtl";
+    const isNew = !el;
+    if (!el) { el = h(`<section class="sb-time" aria-label="Timeline: the dates in the lecture"><div class="sb-time-h">${icon("calendar", "xs")}Timeline · from the lecture</div>
+      <svg class="sb-time-line" aria-hidden="true"><path/></svg><ol></ol></section>`); SB.el.append(el); }
+    Object.assign(el.style, { left: `${span.x}px`, top: `${TOP - 8}px`, width: `${span.w}px` });
+    const w = span.w, step = tl.length > 1 ? (w - 120) / (tl.length - 1) : 0;
+    $(".sb-time-line path", el).setAttribute("d", rtl ? `M${w - 8} 42 H 8` : `M8 42 H ${w - 8}`);
+    const sig = JSON.stringify(tl.map((x) => [x.when, x.label]));
+    if (el.dataset.sig === sig) return; el.dataset.sig = sig;
+    $("ol", el).innerHTML = tl.map((x, i) => `<li class="sb-tl-item" style="${rtl ? "right" : "left"}:${60 + i * step - 60}px"><i></i>
+      <b dir="auto">${esc(x.when)}</b><span dir="auto">${esc(x.label)}</span>${chip(x.t_ms).replace("sb-chip", "sb-chip mini")}</li>`).join("");
+    if (first) { tl.forEach((x) => SB.tlSeen.add(`${x.when}|${x.label}`)); return; }
+    if (isNew && S.session?.state === "live") agent.add({ kind: "stroke", label: "Starting a timeline", target: el, path: $(".sb-time-line path", el), ms: 1100 });
+    $$(".sb-tl-item", el).forEach((li, i) => { const k = `${tl[i].when}|${tl[i].label}`; if (!SB.tlSeen.has(k)) { SB.tlSeen.add(k); fresh.push(li); } });
+  }
+  // a classmate's drop ↔ the term it is about: an arrow, drawn by Stash's pointer the first time
+  function links(board, first) {
+    if (!SB.el) return;
+    let svg = $(".sb-links", SB.el);
+    if (!svg) { svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("class", "sb-links"); svg.setAttribute("aria-hidden", "true"); SB.el.prepend(svg); }
+    const z = SB.el.getBoundingClientRect().width / (SB.el.offsetWidth || 1), L = SB.el.getBoundingClientRect();
+    const box = (e) => { const r = e.getBoundingClientRect(); return { x: (r.left - L.left) / z, y: (r.top - L.top) / z, w: r.width / z, h: r.height / z }; };
+    const keep = new Set();
+    for (const l of board.links || []) {
+      const a = $(`.sb-card[data-id="${CSS.escape(l.from)}"]`, SB.el), b = $(`.sb-card[data-id="${CSS.escape(l.to)}"]`, SB.el); if (!a || !b) continue;
+      const A = box(a), B = box(b), id = `${l.from}>${l.to}`; keep.add(id);
+      const same = Math.abs(A.x - B.x) < 20, right = B.x > A.x + 20;
+      const ax = same ? A.x - 2 : right ? A.x + A.w + 2 : A.x - 2, ay = A.y + A.h / 2, bx = same ? B.x - 6 : right ? B.x - 6 : B.x + B.w + 6, by = B.y + Math.min(26, B.h / 2);
+      const bend = same ? -70 : (bx - ax) * 0.45;
+      const d = `M${ax.toFixed(1)} ${ay.toFixed(1)} C${(ax + bend).toFixed(1)} ${ay.toFixed(1)} ${(bx - (same ? 70 : bend)).toFixed(1)} ${by.toFixed(1)} ${bx.toFixed(1)} ${by.toFixed(1)}`;
+      let g = [...svg.children].find((x) => x.dataset.id === id);
+      if (!g) { g = document.createElementNS(svg.namespaceURI, "g"); g.dataset.id = id; g.innerHTML = `<path class="ln"/><path class="hd" d="M0 0 L-10 -5.5 L-7.5 0 L-10 5.5 Z"/>`; svg.append(g); }
+      $(".ln", g).setAttribute("d", d);
+      const ang = same ? 0 : right ? 0 : 180; $(".hd", g).setAttribute("transform", `translate(${bx.toFixed(1)} ${by.toFixed(1)}) rotate(${ang})`);
+      if (!SB.linkSeen.has(id)) { SB.linkSeen.add(id);
+        if (!first && S.session?.state === "live" && !reduce()) { g.classList.add("drawing"); agent.add({ kind: "stroke", label: `Linking ${l.word}`, target: a, path: $(".ln", g), ms: 900, after: () => g.classList.remove("drawing") }); } }
+    }
+    for (const g of [...svg.children]) if (!keep.has(g.dataset.id)) g.remove();
+    // cards settle (grow, FLIP) after a redraw: follow them once more
+  }
+
+  // ── "Hey Stash, …" (ask-ui.js): the sphere points at what it read, then writes the answer beside it, only for you ──
+  const ansKey = () => `classhub-map-answers:${SB.sid}`;
+  function loadAnswers() { try { SB.answers = JSON.parse(localStorage.getItem(ansKey()) || "[]"); } catch { SB.answers = []; } }
+  function saveAnswers() { try { localStorage.setItem(ansKey(), JSON.stringify(SB.answers.slice(-12))); } catch { /* private window */ } }
+  function answerHtml(a) {
+    const rows = a.text.split(/\n+/).map((l) => l.replace(/^[-•*]\s*/, "").trim()).filter(Boolean), pairs = rows.map((l) => l.match(/^([^:]{2,28}):\s+(.+)$/));
+    const body = rows.length >= 2 && pairs.every(Boolean) ? `<table class="sb-ans-t">${pairs.map((m) => `<tr><th dir="auto">${esc(m[1])}</th><td dir="auto">${esc(m[2])}</td></tr>`).join("")}</table>`
+      : rows.length >= 2 ? `<ul>${rows.map((r) => `<li dir="auto">${esc(r)}</li>`).join("")}</ul>` : `<p dir="auto">${esc(a.text)}</p>`;
+    return `<article class="sb-answer${a.shared ? " shared" : ""}" data-ans="${esc(a.id)}" aria-label="Stash's answer"><div class="sb-kick ag-keep">${icon(a.shared ? "people" : "lock", "xs")}${a.shared ? "Stash's answer · shared with the class" : "Stash · answering you · only you see this"}</div>
+      <h4 dir="auto" class="ag-keep">${esc(a.q)}</h4>${body}
+      <footer>${(a.at || []).slice(0, 2).map((t) => chip(t)).join("")}<span class="grow"></span>${a.shared ? "" : `<button type="button" class="sb-btn sm" data-ans-x="remove">Remove</button><button type="button" class="sb-btn sm primary" data-ans-x="share">${icon("people", "xs")}Share</button>`}</footer></article>`;
+  }
+  async function answer({ q, text }) {
+    if (V2) return V2.answer({ q, text });
+    if (!SB.el || !SB.board?.chapters.length || !SB.sid) return false;
+    const want = new Set(terms(`${q} ${text}`));
+    const scored = $$(".sb-col:not(.upcoming) .sb-card", SB.el).map((el) => ({ el, k: terms(el.innerText).filter((w) => want.has(w)).length })).filter((x) => x.k >= 2).sort((a, b) => b.k - a.k);
+    const read = scored.slice(0, 3).map((x) => x.el), col = read[0]?.closest(".sb-col") || $$(".sb-col:not(.upcoming)", SB.el).at(-1);
+    const cds = read.map((e) => findCard(e.dataset.id)).filter(Boolean);
+    // the board glides to the part first when it's off screen (the camera moves, never the cards)
+    const i = SB.board.chapters.findIndex((c) => c.id === col.dataset.id), cr = col.getBoundingClientRect(), sr = $(".surface")?.getBoundingClientRect();
+    if (sr && i >= 0 && (cr.right > sr.right - 40 || cr.left < sr.left + 40)) { SB.follow = false; const fi = $(".sb-follow input"); if (fi) fi.checked = false; followTo(Math.min(SB.board.chapters.length - 1, i + 1)); await new Promise((r) => setTimeout(r, reduce() ? 0 : 950)); }
+    const shown = q.replace(/^\s*(hey|hi|ok)\s+stash[,:!.]?\s*/i, "").replace(/^היי\s+סטאש[,:]?\s*/, "");
+    const a = { id: `ans:${Date.now().toString(36)}`, q: shown ? shown[0].toUpperCase() + shown.slice(1) : q, text, col: col.dataset.id, at: [...new Set(cds.map((c) => c.t_ms))].sort((x, y) => x - y) };
+    await agent.answer({ from: $(".r3-stash .sph"), read, place: () => {
+      SB.answers.push(a); saveAnswers();
+      const an = $(".sb-answers", col), node = h(answerHtml(a)); an.append(node);
+      an.dataset.sig = JSON.stringify(SB.answers.filter((x) => x.col === a.col).map((x) => [x.id, x.shared])); grow2fit();
+      return node; } });
+    return true;
+  }
+  function onAnswer(e) {
+    const b = e.target.closest("[data-ans-x]"); if (!b) return false;
+    const el = b.closest(".sb-answer"), a = SB.answers.find((x) => x.id === el?.dataset.ans); if (!a) return true;
+    if (b.dataset.ansX === "remove") { SB.answers = SB.answers.filter((x) => x !== a); saveAnswers(); collapse(el); return true; }
+    if (b.dataset.ansX === "share") { if (S.askUI?.share?.(`${a.q}\n${a.text}`)) { a.shared = true; saveAnswers(); update(); } else toast("Couldn't share it"); }
+    return true;
+  }
+  // the demo (mock server + &demo): a recorded answer for the sample question, so the film shows the real path
+  const DEMO_ASK = { iphone: [/AT&?T|carrier|deal/i, "Apple: control of the software and the design, and a share of each monthly bill.\nAT&T: the only network selling the iPhone, but no say over its software."] };
+  async function demoAnswer(q, onPartial) {
+    const k = params.get("lecture"), d = DEMO_ASK[k];
+    if (!params.has("demo") || S.be?.kind !== "mock" || !d || !d[0].test(q)) return { error: "unavailable" };
+    await new Promise((r) => setTimeout(r, 900)); onPartial?.(d[1]); return { text: d[1], model: "demo" };
   }
 
   // ── cards ─────────────────────────────────────────────────────────────────────────────────────────────────────
   const chip = (t) => `<button type="button" class="sb-chip" data-t="${t}" aria-label="Open the lecture at ${fmt(t)}">${icon("play", "xs")}${fmt(t)}</button>`;
   const quote = (s) => `<q dir="auto">${esc(s).replace(NUM, "<b>$1</b>")}</q>`;
+  // "likely on the exam": the words that matter get the highlighter (what follows "exam:", else the first clause)
+  function markedQuote(s) {
+    const t = String(s), c = t.indexOf(":"); let a, b;
+    if (c > 0 && c < t.length * 0.6) { a = c + 1; while (t[a] === " ") a++; const e = t.slice(a).search(/[,.;—]/); b = e > 0 ? a + e : t.length; }
+    else { a = 0; const e = t.search(/[,.;—]/); b = e > 0 && t.slice(0, e).split(/\s+/).length <= 14 ? e : Math.min(t.length, t.split(/\s+/).slice(0, 8).join(" ").length); }
+    const fmtd = (x) => esc(x).replace(NUM, "<b>$1</b>");
+    return `<q dir="auto">${fmtd(t.slice(0, a))}<mark class="sb-mk on">${fmtd(t.slice(a, b))}</mark>${fmtd(t.slice(b))}</q>`;
+  }
   function card(c, isHidden) {
     const acts = `<div class="sb-acts" role="group" aria-label="Card"><button type="button" data-sb="ask" title="Ask the class about this">${icon("chat", "xs")}</button>
       <button type="button" data-sb="more" title="More" aria-haspopup="menu">${icon("more", "xs")}</button></div>`;
@@ -265,13 +502,14 @@ export function createSmartBoard(api) {
     const ex = c.exam ? `<span class="sb-exam-tag">${c.exam === "twice" ? "Said twice" : "On the exam"}</span>` : "";
     const ans = (a, open) => a ? `<div class="sb-ans">${icon("check", "xs")}<div><span>Explained again ${chip(a.t_ms)}</span>${quote(a.text)}</div></div>`
       : `<div class="sb-ans open"><span>${open}</span></div>`;
-    const wrap = (kind, kicker, label, body, foot = "") => `<article class="sb-card k-${kind} ${isHidden ? "is-hidden" : ""}" data-id="${esc(c.id)}" tabindex="0" aria-label="${esc(label)}">
-      <div class="sb-kick">${kicker}${ex}</div>${body}<footer>${chip(c.t_ms)}${foot}<span class="grow"></span>${tail}</footer><div class="sb-askbox"></div></article>`;
+    const also = (SB.also[c.id] || []).map((w) => `<p class="sb-also ag-keep"><i>${esc([...w][0] || "")}</i>${esc(w)} noted this too</p>`).join("");
+    const wrap = (kind, kicker, label, body, foot = "") => `<article class="sb-card k-${kind} f-${formOf(c)} ${isHidden ? "is-hidden" : ""}" data-id="${esc(c.id)}" tabindex="0" aria-label="${esc(label)}">
+      <div class="sb-kick">${kicker}${ex}</div>${body}${also}<footer>${chip(c.t_ms)}${foot}<span class="grow"></span>${tail}</footer><div class="sb-askbox"></div></article>`;
     switch (c.kind) {
       case "term": return wrap("term", `${icon("text", "xs")}Term`, `Term: ${c.title}`, `<h4 dir="auto">${esc(c.title)}</h4>${quote(c.quote)}`, c.mentions?.length ? `<span class="sb-meta">said ${c.mentions.length + 1}×</span>` : "");
       case "example": return wrap("example", `${icon("compare", "xs")}Example`, "Example", `<h4 class="sm" dir="auto">${esc(c.title)}</h4>
         ${c.facts.length ? `<ul>${c.facts.map((f) => `<li dir="auto">${esc(f.text).replace(NUM, "<b>$1</b>")}</li>`).join("")}</ul>` : ""}`);
-      case "exam": return wrap("exam", `${icon("exam", "xs")}Likely on the exam`, "Likely on the exam", `${quote(c.quote)}
+      case "exam": return wrap("exam", `${icon("exam", "xs")}Likely on the exam`, "Likely on the exam", `${markedQuote(c.quote)}
         <p class="sb-why">${c.why === "said" ? "The lecturer said it will be on the exam." : `Said twice${c.earlier ? `, first at ${chip(c.earlier.t_ms)}` : ""}${c.why === "both" ? ", and “on the exam”." : "."}`}</p>`);
       case "lost": return wrap("lost", `<i class="dot"></i>${c.count} classmates were lost here`, `${c.count} classmates were lost here`, `${quote(c.quote)}${ans(c.answer, "Not explained again yet")}`);
       case "question": return wrap("question", `${icon("chat", "xs")}${c.mine ? "Your question · shown without your name" : "A question from the class"}`, "A question",
@@ -296,6 +534,7 @@ export function createSmartBoard(api) {
   const ticks = () => { try { return JSON.parse(localStorage.getItem(tickKey()) || "[]"); } catch { return []; } };
   const findCard = (id) => SB.board?.chapters.flatMap((c) => c.cards).find((x) => x.id === id);
   function onClick(e) {
+    if (onAnswer(e)) return;
     const t = e.target.closest(".sb-chip"); if (t) { e.stopPropagation(); return minute(Number(t.dataset.t), t); }
     const tk = e.target.closest("[data-tick]");
     if (tk) { const all = ticks(), id = tk.dataset.tick; try { localStorage.setItem(tickKey(), JSON.stringify(all.includes(id) ? all.filter((x) => x !== id) : [...all, id])); } catch { /* private window */ } return update(); }
@@ -433,11 +672,12 @@ export function createSmartBoard(api) {
   // This browser is the transcribing computer; made-up classmates drop things, tap "I'm lost" and ask, through the same
   // endpoints a real class uses. The AI answers are the real model's, recorded (ai-sample.js), written at reading speed.
   function sampleAnswers() {
-    if (!params.has("demo")) return null;
+    if (!params.has("demo") || ["iphone", "finance"].includes(params.get("lecture"))) return null;   // recorded answers exist for the default demo lecture only
     const rec = aiSample[demoLang] || {};
     return { find(lines) { const n = SAMPLE.lines.find((l) => l.text === lines[0]?.text)?.n; return n == null ? null : rec[n] || null; } };
   }
   async function demoClass() {
+    await sampleReady;
     const r = await S.be.call("ch_create_class", { p_name: SAMPLE.className, p_my_name: demoLang === "he" ? "מאיה" : "Maya", p_platform: "web" });
     await S.be.call("ch_live_start", { p_class: r.class_id, p_title: SAMPLE.title, p_lang: SAMPLE.lang });
     history.replaceState(null, "", location.pathname + location.search + "#class=" + r.class_id);
@@ -479,6 +719,7 @@ export function createSmartBoard(api) {
       const due = SAMPLE.lines.slice(D.sent).filter((l) => l.t_ms <= D.clock);
       if (due.length) { D.sent += due.length; S.be.call("ch_live_transcript_push", { p_session: sid, p_segments: due.map(({ n, t_ms, end_ms, text }) => ({ n, t_ms, end_ms, text })) }).catch(() => {}); }
       for (const d of SAMPLE.drops) if (d.t_ms <= D.clock && !D.drops.has(d.id)) { D.drops.add(d.id); demoDrop(ppl[d.who], d, sid); }
+      if (V2 && params.get("lecture") === "iphone") demoSlides(ppl, sid, D);
       SAMPLE.lost.forEach((x, i) => { if (x.t_ms <= D.clock && !D.marks.has(i)) { D.marks.add(i); S.be.callAs(crowd[(i + 1) % crowd.length], "ch_live_mark", { p_session: sid, p_kind: "lost" }).catch(() => {}); } });
       for (const q of SAMPLE.questions) if (q.t_ms <= D.clock && !D.asks.has(q.id)) { D.asks.add(q.id); S.be.callAs(crowd[0], "ch_map_ask", { p_session: sid, p_text: q.text, p_t_ms: q.t_ms }).catch(() => {}); }
       if (D.clock >= end()) { D.clock = end(); pause();
@@ -489,6 +730,37 @@ export function createSmartBoard(api) {
     }, 100);
   }
   function pause() { SB.demo.playing = false; clearInterval(SB.demo.timer); clockUi(); update(); }
+  // the practice's slides (smart/v2/practice-slides.js): &slides=photos → three classmates photograph a slide; &slides=start
+  // → the deck is dropped into the lecture at 0:30 (the board v2 prepares it then, slide by slide)
+  function demoSlides(ppl, sid, D) {
+    const deck = IPHONE_SLIDES[demoLang], mode = params.get("slides") || "before", who = Object.values(ppl);
+    D.ocr ||= SB.demo.ocr ||= new Map(); D.slides ||= new Set();
+    if (mode === "photos") for (const ph of (D.photoAt ||= photoTimes(deck, SAMPLE.lines))) if (ph.t_ms <= D.clock && !D.slides.has(ph.slide)) { D.slides.add(ph.slide);
+      photoDrop(ppl[ph.who] || who[0], deck.pages[ph.slide - 1], sid).then((id) => { if (id) { SB.demo.ocr.set(id, deck.pages[ph.slide - 1]); update(); } }); }
+    if (mode === "start" && D.clock >= 30_000 && !D.slides.has("deck")) { D.slides.add("deck"); deckDrop(who[1] || who[0], deck, sid); }
+  }
+  async function photoDrop(uid, page, sid) {
+    try { const blob = await slidePhoto(page), base = { p_session: sid, p_scope: "class", p_client_id: crypto.randomUUID(), p_source: "phone" };
+      const r = await S.be.callAs(uid, "ch_live_drop", { ...base, p_kind: "screenshot", p_title: "Photo", p_file_name: "photo.jpg", p_file_size: blob.size, p_file_type: "image/jpeg", p_has_thumb: false });
+      await S.be.upload(r.upload_path, blob, "image/jpeg"); await S.be.callAs(uid, "ch_item_ready", { p_item: r.drop.item.item_id });
+      return r.drop.drop_id; } catch { return null; }
+  }
+  async function deckDrop(uid, deck, sid) {
+    try { const blob = new Blob([miniPdf(deck.pages[0].split("\n")[0])], { type: "application/pdf" }), base = { p_session: sid, p_scope: "class", p_client_id: crypto.randomUUID(), p_source: "web" };
+      const r = await S.be.callAs(uid, "ch_live_drop", { ...base, p_kind: "file", p_title: deck.name, p_file_name: deck.name, p_file_size: blob.size, p_file_type: "application/pdf", p_has_thumb: false });
+      await S.be.upload(r.upload_path, blob, "application/pdf"); await S.be.callAs(uid, "ch_item_ready", { p_item: r.drop.item.item_id }); } catch { /* the deck still arrives for the board */ }
+  }
+  const slidePhoto = (page) => new Promise((ok, no) => slidePhotoCanvas(page).toBlob((b) => (b ? ok(b) : no(new Error("jpg"))), "image/jpeg", 0.86));
+  // a one-page PDF with the deck's title (the practice's stand-in for the lecturer's file; the board reads its own copy)
+  function miniPdf(title) {
+    const t = String(title).replace(/[()\\]/g, "").replace(/[^\x20-\x7e]/g, "");
+    const objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 960 540] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+      null, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>"];
+    const stream = `BT /F1 40 Tf 60 440 Td (${t}) Tj ET`; objs[3] = `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`;
+    let out = "%PDF-1.4\n"; const off = []; objs.forEach((o, i) => { off.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+    const x = out.length; out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${off.map((o) => String(o).padStart(10, "0") + " 00000 n \n").join("")}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`;
+    return out;
+  }
   async function demoDrop(uid, d, sid) {
     const base = { p_session: sid, p_scope: "class", p_client_id: crypto.randomUUID(), p_source: "web" };
     try {
@@ -520,5 +792,8 @@ export function createSmartBoard(api) {
       img.onerror = no; img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(styled); });
   }
 
-  return { prepare, ready, update, refresh: loadMap, demoClass, openStudy, overview, state: SB };
+  // The after-class recap built from this map (J22, classhub/lecture-eval: covers 95 % of a lecture's key points vs 14 %
+  // for the transcript-picked recap): topics → the terms in the lecturer's words → likely on the exam → to do, with minutes.
+  const recap = () => SB.board ? mapRecap(SB.board, { lang: SB.inp?.lang || "en", title: S.session?.title || "", className: S.cls?.name || "" }) : null;
+  return { prepare, ready, update, refresh: loadMap, demoClass, openStudy, overview, recap, extent, answer, demoAnswer, state: SB };
 }

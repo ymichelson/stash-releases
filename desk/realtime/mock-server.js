@@ -95,8 +95,24 @@ export function mockServer({ store, notify: send = () => {} }) {
     },
     ch_live_sessions(s, me, { p_class }) { member(s, p_class, me);
       return { sessions: Object.values(s.sessions).filter((x) => x.class_id === p_class).sort((a, b) => b.started_at.localeCompare(a.started_at))
-        .map((x) => ({ ...sessionJson(s, x, me), drop_count: Object.values(s.drops).filter((d) => d.session_id === x.id).length, segment_count: s.segments.filter((g) => g.session_id === x.id).length, has_recap: false })), next_before: null }; },
-    ch_live_recap(s, me, { p_session }) { const x = s.sessions[p_session]; member(s, x.class_id, me); return { session: sessionJson(s, x, me), recap: null, drops: [], board: null, transcript: null, attended: null }; },
+        .map((x) => ({ ...sessionJson(s, x, me), drop_count: Object.values(s.drops).filter((d) => d.session_id === x.id).length, segment_count: s.segments.filter((g) => g.session_id === x.id).length, has_recap: !!s.recaps?.[x.id] })), next_before: null }; },
+    ch_live_recap(s, me, { p_session }) { const x = s.sessions[p_session]; member(s, x.class_id, me); const r = s.recaps?.[p_session];
+      return { session: sessionJson(s, x, me), recap: r ? { version: r.version, made_by: r.recap.made_by, saved_by: who(s, x.class_id, r.by), saved_at: r.at, recap: r.recap, action_id: null } : null,
+        drops: [], board: null, transcript: null, attended: null }; },
+    // After Class (1030_live_sync_recap.sql): what the recap is made from, and saving it (ended lectures only; every
+    // timestamp must point at a line of this lecture — the real checks are classhub.live_recap_check).
+    ch_live_recap_bundle(s, me, { p_session }) { const x = s.sessions[p_session]; if (!x) throw err("members only"); member(s, x.class_id, me);
+      return { session: { title: x.title, lang: null }, class_name: s.classes[x.class_id]?.name || "",
+        segments: s.segments.filter((g) => g.session_id === x.id).map(({ segment_id, t_ms, end_ms, text }) => ({ segment_id, t_ms, end_ms, text })),
+        drops: Object.values(s.drops).filter((d) => d.session_id === x.id).map((d) => ({ drop_id: d.id, t_ms: d.t_ms, anchor: null })), focus_changes: [], marks: [] }; },
+    ch_live_recap_save(s, me, { p_session, p_recap, p_by, p_why }) { const x = s.sessions[p_session]; if (!x) throw err("members only"); member(s, x.class_id, me);
+      if (p_by === "stash" && !String(p_why || "").trim()) throw err("Stash must say why (p_why)");   // as the server (live_check_by)
+      if (!x.ended_at) return { status: "live", version: null, action_id: null };
+      const ids = new Set(s.segments.filter((g) => g.session_id === x.id).map((g) => String(g.segment_id)));
+      if (!p_recap?.headline || !Array.isArray(p_recap.chapters) || p_recap.chapters.some((c) => !ids.has(String(c.segment_id)))) throw err("bad recap", 400);
+      s.recaps ||= {}; const version = (s.recaps[p_session]?.version || 0) + 1;
+      s.recaps[p_session] = { version, recap: p_recap, by: me, at: now(), seq: bumpSession(s, x, "recap", x.id) };
+      return { status: "ok", version, action_id: null }; },
     // Round-3 desk (design=r3): the semester canvas and Catch me up. Same shapes as 0510/0410/1030, much simpler rules.
     ch_exams(s, me, { p_class }) { member(s, p_class, me); s.exams ||= [];
       return { exams: s.exams.filter((e) => e.class_id === p_class).sort((a, b) => String(a.exam_date).localeCompare(String(b.exam_date)))
@@ -155,7 +171,7 @@ export function mockServer({ store, notify: send = () => {} }) {
       return { seq: x.seq, session: sessionJson(s, x, me), me: null,
         drops: Object.values(s.drops).filter((d) => d.session_id === x.id && visibleItem(s.items[d.item_id])).map((d) => dropJson(s, d, me)).sort((a, b) => b.t_ms - a.t_ms),
         board: b ? { board_id: b.id, objects: Object.values(s.objects).filter((o) => o.board_id === b.id && !o.deleted).map((o) => objJson(s, o)) } : null,
-        transcript: { source: null, segments: s.segments.filter((g) => g.session_id === x.id), total: 0 }, has_recap: false };
+        transcript: { source: null, segments: s.segments.filter((g) => g.session_id === x.id), total: 0 }, has_recap: !!s.recaps?.[x.id] };
     },
     ch_live_changes(s, me, { p_session, p_after = 0 }) {
       const x = s.sessions[p_session]; if (!x) throw err("members only"); member(s, x.class_id, me);
@@ -164,7 +180,7 @@ export function mockServer({ store, notify: send = () => {} }) {
         drops: Object.values(s.drops).filter((d) => d.session_id === x.id && d.seq > p_after).map((d) => visibleItem(s.items[d.item_id]) ? dropJson(s, d, me) : { drop_id: d.id, removed: true, seq: d.seq }),
         segments: s.segments.filter((g) => g.session_id === x.id && g.seq > p_after), segments_more: false,
         board: b ? { board_id: b.id, objects: Object.values(s.objects).filter((o) => o.board_id === b.id && o.seq > p_after)
-          .map((o) => (o.deleted ? { object_id: o.id, removed: true, seq: o.seq } : objJson(s, o))) } : null, recap_changed: false };
+          .map((o) => (o.deleted ? { object_id: o.id, removed: true, seq: o.seq } : objJson(s, o))) } : null, recap_changed: (s.recaps?.[x.id]?.seq || 0) > p_after };
     },
     ch_board(s, me, { p_class, p_session = null }) {
       member(s, p_class, me);
@@ -222,12 +238,26 @@ export function mockServer({ store, notify: send = () => {} }) {
       const x = s.sessions[a.p_session]; if (!x) throw err("members only"); member(s, x.class_id, me);
       if (a.p_scope !== "class") throw err("p_scope must be class", 400);
       if (x.ended_at) return { status: "ended", drop: null, upload_path: null };
+      if (/\.(exe|app|sh|command|js|html?|bat|cmd|scr|jar|dmg|pkg)$/i.test(a.p_file_name || "")) return { status: "bad_type", drop: null, upload_path: null };
       const file = a.p_file_name ? { path: `${x.class_id}/${rid()}/${a.p_file_name}`, size: a.p_file_size, type: a.p_file_type, thumb_path: a.p_has_thumb ? `${x.class_id}/thumb-${rid()}.jpg` : null } : null;
       const it = { id: rid(), class_id: x.class_id, kind: a.p_kind, title: a.p_title || a.p_file_name || "", body: a.p_body ?? null, url: a.p_url ?? null, file, ready: !file, by: me, at: now() };
       s.items[it.id] = it;
       const d = { id: rid(), session_id: x.id, class_id: x.class_id, item_id: it.id, by: me, at: now(), t_ms: Date.now() - Date.parse(x.started_at) };
       d.seq = bumpSession(s, x, "drop", d.id); s.drops[d.id] = d;
       return { status: "ok", drop: dropJson(s, d, me), upload_path: file?.path ?? null, scope: { kind: "class", visible_to: s.members.filter((m) => m.class_id === x.class_id).length, class_name: s.classes[x.class_id].name } };
+    },
+    // a class item outside a lecture (a file dropped on the whiteboard between lectures), as core's ch_add_item
+    ch_add_item(s, me, a) {
+      member(s, a.p_class, me);
+      const kind = { note: "note", link: "link", screenshot: "screenshot", file: "file" }[a.p_kind]; if (!kind) throw err("unknown kind (note, link, screenshot or file)", 400);
+      if (a.p_file_size > 50 * 1024 * 1024) return { status: "too_big", item: null, upload_path: null };
+      if (/\.(exe|app|sh|command|js|html?|bat|cmd|scr|jar|dmg|pkg)$/i.test(a.p_file_name || "")) return { status: "bad_type", item: null, upload_path: null };
+      const dup = Object.values(s.items).find((x) => x.by === me && x.client_id === a.p_client_id);
+      if (dup) return { status: "duplicate", item: itemJson(s, dup, me), upload_path: dup.file?.path ?? null };
+      const file = a.p_file_name ? { path: `${a.p_class}/${rid()}/${a.p_file_name}`, size: a.p_file_size, type: a.p_file_type, thumb_path: a.p_has_thumb ? `${a.p_class}/thumb-${rid()}.jpg` : null } : null;
+      const it = { id: rid(), class_id: a.p_class, client_id: a.p_client_id, kind, title: a.p_title || a.p_file_name || "", body: a.p_body ?? null, url: a.p_url ?? null, file, ready: !file, by: me, at: now() };
+      s.items[it.id] = it;
+      return { status: "ok", item: itemJson(s, it, me), upload_path: file?.path ?? null };
     },
     ch_item_ready(s, me, { p_item }) {
       const it = s.items[p_item]; if (!it || it.by !== me) throw err("members only"); it.ready = true;

@@ -629,7 +629,7 @@ footer code{font-size:12px}
         <a class="btn" style="flex:none" href="../../join/?code=${encodeURIComponent(new TextDecoder().decode(data).replace(/[^A-Za-z0-9]/g, "").slice(0, 6))}">Join</a>`;
     } else {
       const text = new TextDecoder().decode(data);
-      row.innerHTML = `<div class="t"><b>${esc(text.slice(0, 120))}</b><small>From ${esc(who)} · ${o.kind}</small></div>
+      row.innerHTML = `<div class="t"><b>${esc(text.slice(0, 120))}</b><small>From ${esc(who)} · ${esc(o.kind)}</small></div>
         <button class="btn secondary" style="flex:none">Copy</button>`;
       row.querySelector("button").onclick = () => navigator.clipboard?.writeText(text).then(() => toast("Copied"));
     }

@@ -6,8 +6,9 @@
 //                  and refreshes the session, the desk never holds a refresh token
 //   transcribe     a "Transcribe" pill in the live bar (r3.js asks `macCan("transcribe")`); the Mac's on-device model
 //                  hears the lecture and sends text only; the pill becomes "Transcribing · your Mac"
-//   paste / drop   ⌘V of a picture or a Finder file when no text field has focus → a Live drop (the Mac reads the
-//                  pasteboard; text keeps the page's own paste)
+//   paste / drop   ⌘V of a picture or a Finder file when no text field has focus, or files dragged in from the Finder
+//                  → a Live drop (in a lecture) or a pin on the whiteboard (between lectures); the Mac reads the
+//                  pasteboard; text keeps the page's own paste
 //   notifications  new drops / request activity while the window is in the back (the Mac decides when to show)
 //   links          open in the default browser (the Mac's navigation policy; nothing here)
 //   ask            Ask Stash: the built-in AI answers on this Mac (`stashMac.ai({task: "ask"})`, used by smart/ask.js)
@@ -96,14 +97,21 @@ async function transcribeClick(S, m, e) {
 }
 
 // ── ⌘V / drop from the Mac's pasteboard ──────────────────────────────────────────────────────────────────────
+// Items: pictures and other files (base64, read by the Mac from the pasteboard or a Finder drag) and text. A drag says
+// where it was let go (`at`, page points) so a file can land there on the whiteboard; `skipped` = files the Mac couldn't
+// hand over (too big, a folder, a program).
 function paste(S, d) {
+  const files = [], texts = [];
   for (const it of d?.items || []) {
-    if (it.kind === "image" && it.base64) {
+    if ((it.kind === "image" || it.kind === "file") && it.base64) {
       const bin = atob(it.base64), bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      S.act.dropImage(new File([bytes], it.name || "Picture.png", { type: it.type || "image/png" }));
-    } else if (it.kind === "text" && it.text?.trim()) S.act.dropText(it.text);
+      files.push(new File([bytes], it.name || (it.kind === "image" ? "Picture.png" : "File"), { type: it.type || (it.kind === "image" ? "image/png" : "application/octet-stream") }));
+    } else if (it.kind === "text" && it.text?.trim()) texts.push(it.text);
   }
+  if (files.length) S.act.dropFiles ? S.act.dropFiles(files, d?.at || null) : files.forEach((f) => S.act.dropImage(f));
+  for (const t of texts) S.act.dropText(t);
+  if (d?.skipped && !files.length && !texts.length) say(S, d.skipped === 1 ? "That file can't be shared (too big, a folder or a program)" : `${d.skipped} files can't be shared (too big, folders or programs)`);
 }
 
 // ── notifications: new drops by others, request activity ─────────────────────────────────────────────────────
@@ -119,7 +127,7 @@ function watchDrops(S, m) {
       if (primed !== cls) { primed = cls; seen.clear(); v.forEach((d) => seen.add(d.drop_id)); return; }   // the class's first load
       for (const d of v) {
         if (seen.has(d.drop_id)) continue; seen.add(d.drop_id);
-        if (d.mine || d.dropped_by?.user_id === S.be?.uid) continue;
+        if (d.mine || d.practice || d.dropped_by?.user_id === S.be?.uid) continue;   // a practice's made-up classmates: never a notification
         const who = d.dropped_by?.name || "A classmate", what = d.item?.title || { screenshot: "a picture", link: "a link", note: "a note" }[d.item?.kind] || "something";
         m.notify({ kind: "drop", classId: cls, key: d.drop_id, title: S.cls?.name || "Class", body: `${who} added ${what}` }).catch(() => {});
       }
